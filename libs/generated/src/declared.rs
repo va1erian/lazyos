@@ -565,6 +565,11 @@ pub static DECLARED_SERVICES: &[services::ServiceDecl] = &[
         interfaces: &[services::Served { name: "os.lazy.healthd.v1", id: 0xd022082ef0aaed78 }],
     },
     services::ServiceDecl {
+        name: "os.lazy.identity",
+        instanced: false,
+        interfaces: &[services::Served { name: "os.lazy.identity.v1", id: 0xd78590d178246cc6 }],
+    },
+    services::ServiceDecl {
         name: "os.lazy.init",
         instanced: false,
         interfaces: &[services::Served { name: "os.lazy.init.v1", id: 0xa549dce4687b08e }],
@@ -643,6 +648,11 @@ pub static DECLARED_SERVICES: &[services::ServiceDecl] = &[
         name: "os.lazy.print",
         instanced: false,
         interfaces: &[services::Served { name: "os.lazy.print.v1", id: 0xbf8d5aec16ec445f }],
+    },
+    services::ServiceDecl {
+        name: "os.lazy.process",
+        instanced: false,
+        interfaces: &[services::Served { name: "os.lazy.process.v1", id: 0x39945535821ec9c5 }],
     },
     services::ServiceDecl {
         name: "os.lazy.messenger.registry",

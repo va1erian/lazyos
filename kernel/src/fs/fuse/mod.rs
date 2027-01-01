@@ -232,7 +232,7 @@ impl Slot {
                     stale: 0,
                 },
             }),
-            work: WaitQueue::new(WaitKind::Block),
+            work: WaitQueue::new(WaitKind::Work),
             done: WaitQueue::new(WaitKind::Block),
             idle: WaitQueue::new(WaitKind::Block),
         }

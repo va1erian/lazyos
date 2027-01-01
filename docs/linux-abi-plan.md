@@ -311,6 +311,15 @@ FIFOs (`mkfifo`) work on the same two filesystems; `mknod` of a device is
 `EPERM` for everybody, root included, because devices are reached through the
 services that own them: [architecture/fifos.md](architecture/fifos.md).
 
+Real, effective and saved ids work as on Linux for a program that has the
+capability to change them, except that `execve` keeps only the effective one; see
+[architecture/identity.md](architecture/identity.md).
+
+`/proc` has every process (`stat`, `status`, `comm`, `task/<tid>`), `cmdline` and
+the system's own values in `sys/kernel`. Another user's process shows neither
+its ids nor the name it gave itself; see
+[architecture/procfs.md](architecture/procfs.md).
+
 ### L3 — Threads and synchronization
 Syscalls: `clone`(56) `futex`(202, at least `WAIT`/`WAKE`/`REQUEUE`/`CMP_REQUEUE`)
 `sched_yield`(24) `set_tid_address`(218) `set_robust_list`(273) `madvise`(28)

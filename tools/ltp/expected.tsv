@@ -1662,7 +1662,7 @@ syscalls/alarm06	PASS
 syscalls/alarm07	PASS
 syscalls/arch_prctl01	FAIL	arch_prctl01.c:55: TFAIL: arch_prctl_set(ARCH_SET_CPUID, index) expected ENODEV: EINVAL (22)
 syscalls/bind01	TIMEOUT
-syscalls/bind02	BROK	bind02.c:54: TBROK: setegid(65534) failed: EPERM (1)
+syscalls/bind02	TIMEOUT
 syscalls/bind03	PASS
 syscalls/bind04	BROK	bind04.c:163: TBROK: unlink(test.sock) failed: ENOENT (2)
 syscalls/bind05	BROK	bind05.c:136: TBROK: socket(1, 2, 0) failed: EINVAL (22)
@@ -1683,7 +1683,7 @@ syscalls/cachestat02	CONF	mman.h:44: TCONF: syscall(451) __NR_cachestat not supp
 syscalls/cachestat03	CONF	tst_hugepage.c:34: TCONF: hugetlbfs is not supported
 syscalls/cachestat04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/capget01	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
-syscalls/capget02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/capget02	CONF	capget02.c:57: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/capset01	CONF	capset01.c:41: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/capset02	CONF	capset02.c:85: TCONF: syscall(126) __NR_capset not supported on your arch
 syscalls/capset03	CONF	capset03.c:41: TCONF: syscall(126) __NR_capset not supported on your arch
@@ -1692,7 +1692,7 @@ syscalls/chdir01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/chdir02	PASS
 syscalls/chdir04	FAIL	chdir04.c:27: TFAIL: chdir() expected ENAMETOOLONG: ENOENT (2)
 syscalls/chmod01	PASS
-syscalls/chmod03	BROK	chmod03.c:63: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/chmod03	PASS
 syscalls/chmod05	BROK	chmod05.c:84: TBROK: setgroups(1, 0x..) failed: EINVAL (22)
 syscalls/chmod06	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/chmod07	PASS
@@ -1702,16 +1702,16 @@ syscalls/chown01	PASS
 syscalls/chown01_16	CONF	compat_tst_16.h:153: TCONF: 16-bit version of chown() is not supported on your platform
 syscalls/chown02	FAIL	chown02.c:56: TFAIL: testfile2: wrong mode permissions 0100700, expected 0102700
 syscalls/chown02_16	CONF	compat_tst_16.h:153: TCONF: 16-bit version of chown() is not supported on your platform
-syscalls/chown03	BROK	chown03.c:73: TBROK: setegid(65534) failed: EPERM (1)
-syscalls/chown03_16	BROK	chown03.c:73: TBROK: setegid(65534) failed: EPERM (1)
+syscalls/chown03	PASS
+syscalls/chown03_16	CONF	compat_tst_16.h:153: TCONF: 16-bit version of chown() is not supported on your platform
 syscalls/chown04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/chown04_16	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/chown05	PASS
 syscalls/chown05_16	CONF	compat_tst_16.h:153: TCONF: 16-bit version of chown() is not supported on your platform
-syscalls/chroot01	BROK	chroot01.c:30: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/chroot01	FAIL	chroot01.c:21: TFAIL: unprivileged chroot() expected EPERM: ENOSYS (38)
 syscalls/chroot02	FAIL	chroot02.c:28: TFAIL: chroot(/tmp/ltp/LTP_chr..) failed: ENOSYS (38)
 syscalls/chroot03	FAIL	chroot03.c:52: TFAIL: chroot(longer than VFS_MAXNAMELEN) expected ENAMETOOLONG: ENOSYS (38)
-syscalls/chroot04	BROK	chroot04.c:35: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/chroot04	FAIL	chroot04.c:25: TFAIL: no search permission chroot() expected EACCES: ENOSYS (38)
 syscalls/clock_adjtime01	CONF	clock_adjtime.h:123: TCONF: syscall(305) __NR_clock_adjtime not supported on your arch
 syscalls/clock_adjtime02	CONF	clock_adjtime.h:123: TCONF: syscall(305) __NR_clock_adjtime not supported on your arch
 syscalls/clock_getres01	FAIL	clock_getres01.c:77: TFAIL: clock_getres(-1, ...) failed: SUCCESS (0)
@@ -1748,22 +1748,22 @@ syscalls/close_range01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/close_range02	CONF	close_range.h:25: TCONF: syscall(436) __NR_close_range not supported on your arch
 syscalls/confstr01	PASS
 syscalls/connect01	TIMEOUT
-syscalls/connect02	BROK	tst_taint.c:43: TBROK: Failed to open FILE '/proc/sys/kernel/tainted' for reading: ENOENT (2)
+syscalls/connect02	CONF	connect02.c:53: TCONF: socket(10, 1, 6) failed: EAFNOSUPPORT (97)
 syscalls/connect03	BROK	connect03.c:58: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/copy_file_range01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/copy_file_range02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/copy_file_range03	BROK	copy_file_range03.c:42: TBROK: copy_file_range unexpectedly failed: ENOSYS (38)
 syscalls/creat01	PASS
 syscalls/creat03	PASS
-syscalls/creat04	BROK	creat04.c:34: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/creat04	PASS
 syscalls/creat05	BROK	creat05.c:55: TBROK: creat(creat05_4091,0666) failed: ENOSPC (28)
 syscalls/creat06	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/creat07	BROK	creat07.c:38: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/creat08	BROK	creat08.c:105: TBROK: setreuid(4294967295, 65534) failed: EPERM (1)
+syscalls/creat08	FAIL	creat08.c:55: TFAIL: dir_b/nosetgid: Incorrect group, 65534 != 4
 syscalls/creat09	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/delete_module01	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
+syscalls/delete_module01	CONF	tst_module.c:72: TCONF: Failed to find module 'dummy_del_mod.ko'
 syscalls/delete_module02	CONF	delete_module02.c:66: TCONF: syscall(176) __NR_delete_module not supported on your arch
-syscalls/delete_module03	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
+syscalls/delete_module03	CONF	tst_module.c:72: TCONF: Failed to find module 'dummy_del_mod.ko'
 syscalls/dirtyc0w	BROK	dirtyc0w.c:76: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/dirtyc0w_shmem	BROK	dirtyc0w_shmem.c:54: TBROK: mount(tmp_dirtyc0w_shmem, tmp_dirtyc0w_shmem, tmpfs, 0, 0) failed: ENOSYS (38)
 syscalls/dirtypipe	FAIL	dirtypipe.c:120: TFAIL: splice failed
@@ -1795,7 +1795,7 @@ syscalls/epoll_ctl04	FAIL	epoll_ctl04.c:61: TFAIL: epoll_ctl(..., EPOLL_CTL_ADD,
 syscalls/epoll_ctl05	PASS
 syscalls/epoll_ctl06	BROK	epoll_ctl06.c:69: TFAIL: epoll_ctl() on file succeeded
 syscalls/epoll_ctl07	PASS
-syscalls/epoll_pwait01	BROK	epoll_pwait01.c:60: TBROK: Failed to open FILE '/proc/3/stat' for reading: ENOENT (2)
+syscalls/epoll_pwait01	PASS
 syscalls/epoll_pwait02	PASS
 syscalls/epoll_pwait03	PASS
 syscalls/epoll_pwait04	PASS
@@ -1808,11 +1808,11 @@ syscalls/epoll_wait04	PASS
 syscalls/epoll_wait05	BROK	epoll_wait05.c:58: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/epoll_wait06	BROK	epoll_wait06.c:41: TBROK: fcntl(4,F_SETPIPE_SZ,...) failed: EINVAL (22)
 syscalls/epoll_wait07	FAIL	epoll_wait07.c:61: TFAIL: SAFE_EPOLL_WAIT(epfd, &evt_receive, 10, 0) (1) != 0 (0)
-syscalls/epoll_wait08	BROK	epoll_wait08.c:54: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
+syscalls/epoll_wait08	PASS
 syscalls/epoll_wait09	PASS
 syscalls/epoll_wait10	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
-syscalls/epoll_wait11	BROK	epoll_wait11.c:71: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
-syscalls/epoll_wait12	BROK	epoll_wait12.c:83: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
+syscalls/epoll_wait11	PASS
+syscalls/epoll_wait12	PASS
 syscalls/epoll_wait13	PASS
 syscalls/epoll_wait14	PASS
 syscalls/epoll_wait15	BROK	epoll_wait15.c:80: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
@@ -1846,7 +1846,7 @@ syscalls/exit_group01	PASS
 syscalls/faccessat01	PASS
 syscalls/faccessat02	PASS
 syscalls/faccessat201	PASS
-syscalls/faccessat202	BROK	faccessat202.c:63: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/faccessat202	PASS
 syscalls/fallocate01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fallocate02	PASS
 syscalls/fallocate03	FAIL	fallocate03.c:81: TFAIL: fallocate(fd, DEFAULT_MODE, 8192, 4096) failed: EOPNOTSUPP (95)
@@ -1880,10 +1880,10 @@ syscalls/fanotify24	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fanotify25	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/fchdir01	PASS
 syscalls/fchdir02	PASS
-syscalls/fchdir03	BROK	fchdir03.c:50: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/fchdir03	PASS
 syscalls/fchmod01	PASS
 syscalls/fchmod02	PASS
-syscalls/fchmod03	BROK	fchmod03.c:47: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/fchmod03	PASS
 syscalls/fchmod04	PASS
 syscalls/fchmod05	BROK	fchmod05.c:59: TBROK: setgroups(1, 0x..) failed: EINVAL (22)
 syscalls/fchmod06	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -1895,8 +1895,8 @@ syscalls/fchown01	PASS
 syscalls/fchown01_16	CONF	compat_tst_16.h:143: TCONF: 16-bit version of fchown() is not supported on your platform
 syscalls/fchown02	FAIL	fchown02.c:65: TFAIL: testfile2: wrong mode permissions 0100700, expected 0102700
 syscalls/fchown02_16	CONF	compat_tst_16.h:143: TCONF: 16-bit version of fchown() is not supported on your platform
-syscalls/fchown03	BROK	fchown03.c:76: TBROK: setegid(65534) failed: EPERM (1)
-syscalls/fchown03_16	BROK	fchown03.c:76: TBROK: setegid(65534) failed: EPERM (1)
+syscalls/fchown03	PASS
+syscalls/fchown03_16	CONF	compat_tst_16.h:143: TCONF: 16-bit version of fchown() is not supported on your platform
 syscalls/fchown04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fchown04_16	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fchown05	PASS
@@ -1936,8 +1936,8 @@ syscalls/fcntl16	PASS
 syscalls/fcntl16_64	PASS
 syscalls/fcntl17	BROK	fcntl17 1 TFAIL : fcntl17.c:429: Alarm expired, deadlock not detected
 syscalls/fcntl17_64	BROK	fcntl17 1 TFAIL : fcntl17.c:429: Alarm expired, deadlock not detected
-syscalls/fcntl18	FAIL	fcntl18 3 TFAIL : fcntl18.c:121: setreuid to user nobody failed, errno: 1
-syscalls/fcntl18_64	FAIL	fcntl18 3 TFAIL : fcntl18.c:121: setreuid to user nobody failed, errno: 1
+syscalls/fcntl18	PASS
+syscalls/fcntl18_64	PASS
 syscalls/fcntl19	FAIL	fcntl19 1 TFAIL : fcntl19.c:182: region starts in wrong place, should be15 is 0
 syscalls/fcntl19_64	FAIL	fcntl19 1 TFAIL : fcntl19.c:182: region starts in wrong place, should be15 is 0
 syscalls/fcntl20	FAIL	fcntl20 1 TFAIL : fcntl20.c:181: region starts in wrong place, should be15 is 0
@@ -1991,8 +1991,8 @@ syscalls/file_attr02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/file_attr03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/file_attr04	CONF	fs.h:134: TCONF: syscall(469) __NR_file_setattr not supported on your arch
 syscalls/file_attr05	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/finit_module01	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
-syscalls/finit_module02	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
+syscalls/finit_module01	CONF	tst_module.c:72: TCONF: Failed to find module 'finit_module.ko'
+syscalls/finit_module02	CONF	tst_module.c:72: TCONF: Failed to find module 'finit_module.ko'
 syscalls/flistxattr01	BROK	flistxattr01.c:71: TBROK: fsetxattr(3, security.ltptest1, 0x.., 4, 1) failed: ENOSYS (38)
 syscalls/flistxattr02	BROK	flistxattr02.c:75: TBROK: fsetxattr(3, security.ltptest, 0x.., 4, 1) failed: ENOSYS (38)
 syscalls/flistxattr03	BROK	flistxattr03.c:64: TBROK: fsetxattr(4, security.ltptest, 0x.., 4, 1) failed: ENOSYS (38)
@@ -2052,25 +2052,25 @@ syscalls/futex_cmp_requeue01	BROK	futex_cmp_requeue01.c:103: TBROK: Failed to op
 syscalls/futex_cmp_requeue02	PASS
 syscalls/futex_cmp_requeue03	PASS
 syscalls/futex_wait01	PASS
-syscalls/futex_wait02	BROK	futex_wait02.c:35: TBROK: Failed to open FILE '/proc/3/stat' for reading: ENOENT (2)
-syscalls/futex_wait03	BROK	futex_wait03.c:33: TBROK: Failed to open FILE '/proc/3/stat' for reading: ENOENT (2)
+syscalls/futex_wait02	TIMEOUT	futex_wait02.c:40: TFAIL: futex_wake() failed: ENOENT (2)
+syscalls/futex_wait03	PASS
 syscalls/futex_wait04	PASS
 syscalls/futex_wait05	PASS
 syscalls/futex_wait06	PASS
-syscalls/futex_wait07	BROK	futex_wait07.c:63: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
+syscalls/futex_wait07	PASS
 syscalls/futex_wait_bitset01	PASS
 syscalls/futex_waitv01	CONF	futex2test.h:42: TCONF: syscall(449) __NR_futex_waitv not supported on your arch
 syscalls/futex_waitv02	CONF	futex2test.h:42: TCONF: syscall(449) __NR_futex_waitv not supported on your arch
 syscalls/futex_waitv03	BROK	futex_waitv03.c:47: TBROK: shmget(0, 4096, 3b6) failed: ENOSYS (38)
 syscalls/futex_wake01	PASS
-syscalls/futex_wake02	BROK	futex_utils.h:46: TBROK: opendir(/proc/4/task/) failed: ENOENT (2)
-syscalls/futex_wake03	BROK	futex_wake03.c:80: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
+syscalls/futex_wake02	PASS
+syscalls/futex_wake03	TIMEOUT	futex_wake03.c:43: TFAIL: futex_wake() woken up 0 children, expected 1: SUCCESS (0)
 syscalls/futex_wake04	CONF	tst_hugepage.c:34: TCONF: hugetlbfs is not supported
 syscalls/futex_wake05	PASS
 syscalls/futimesat01	FAIL	futimesat01 5 TFAIL : futimesat01.c:85: futimesat() failed: TEST_ERRNO=EBADF(9): Bad file descriptor
 syscalls/get_mempolicy01	CONF	tst_test.c:1429: TCONF: test requires libnuma development packages with LIBNUMA_API_VERSION >= 2
 syscalls/get_mempolicy02	CONF	tst_test.c:1429: TCONF: test requires libnuma development packages with LIBNUMA_API_VERSION >= 2
-syscalls/get_robust_list01	BROK	get_robust_list01 1 TBROK : tst_pid.c:46: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: errno=ENOENT(2): No such file or directory
+syscalls/get_robust_list01	FAIL	get_robust_list01 3 TFAIL : get_robust_list01.c:144: get_robust_list failed unexpectedly: TEST_ERRNO=EPERM(1): Operation not permitted
 syscalls/getcontext01	CONF	tst_test.c:1429: TCONF: system doesn't have getcontext support
 syscalls/getcpu01	BROK	getcpu01.c:64: TBROK: sched_setaffinity(): ENOSYS (38)
 syscalls/getcpu02	PASS
@@ -2105,11 +2105,11 @@ syscalls/getitimer01	PASS
 syscalls/getitimer02	PASS
 syscalls/getpagesize01	PASS
 syscalls/getpeername01	TIMEOUT	getpeername01.c:90: TPASS: getpeername(sockfd, tc->sockaddr, tc->addrlen) : EBADF (9)
-syscalls/getpgid01	BROK	getpgid01.c:18: TBROK: Failed to open FILE '/proc/1/stat' for reading: ENOENT (2)
-syscalls/getpgid02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/getpgid01	PASS
+syscalls/getpgid02	PASS
 syscalls/getpgrp01	PASS
-syscalls/getpid01	BROK	getpid01.c:18: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
-syscalls/getppid01	BROK	getppid01.c:18: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/getpid01	PASS
+syscalls/getppid01	PASS
 syscalls/getppid02	PASS
 syscalls/getpriority01	FAIL	getpriority01.c:37: TFAIL: getpriority(0, 0) failed: ENOSYS (38)
 syscalls/getpriority02	FAIL	getpriority02.c:51: TFAIL: getpriority(-1, 0) should fail with EINVAL: ENOSYS (38)
@@ -2118,18 +2118,18 @@ syscalls/getrandom02	PASS
 syscalls/getrandom03	PASS
 syscalls/getrandom04	PASS
 syscalls/getrandom05	FAIL	getrandom05.c:49: TFAIL: flag is invalid succeeded
-syscalls/getresgid01	FAIL	getresgid01 1 TFAIL : getresgid01.c:111: getresgid() Failed, errno=38 : Function not implemented
+syscalls/getresgid01	PASS
 syscalls/getresgid01_16	CONF	getresgid01 1 TCONF : compat_16.h:151: 16-bit version of getresgid() is not supported on your p
-syscalls/getresgid02	BROK	getresgid02 1 TBROK : getresgid02.c:174: setregid(-1, 65534) Fails, errno:1 : Operation not permitted
-syscalls/getresgid02_16	BROK	getresgid02 1 TBROK : getresgid02.c:174: setregid(-1, 65534) Fails, errno:1 : Operation not permitted
-syscalls/getresgid03	BROK	getresgid03 1 TBROK : getresgid03.c:178: setresgid(-1, 0, -1) Fails, errno:1 : Operation not permitted
-syscalls/getresgid03_16	BROK	getresgid03 1 TBROK : getresgid03.c:178: setresgid(-1, 0, -1) Fails, errno:1 : Operation not permitted
-syscalls/getresuid01	FAIL	getresuid01 1 TFAIL : getresuid01.c:110: getresuid() Failed, errno=38 : Function not implemented
+syscalls/getresgid02	PASS
+syscalls/getresgid02_16	CONF	getresgid02 1 TCONF : compat_16.h:151: 16-bit version of getresgid() is not supported on your p
+syscalls/getresgid03	PASS
+syscalls/getresgid03_16	CONF	getresgid03 1 TCONF : compat_16.h:151: 16-bit version of getresgid() is not supported on your p
+syscalls/getresuid01	PASS
 syscalls/getresuid01_16	CONF	getresuid01 1 TCONF : compat_16.h:141: 16-bit version of getresuid() is not supported on your p
-syscalls/getresuid02	BROK	getresuid02 1 TBROK : getresuid02.c:171: setreuid(-1, 65534) Fails, errno:1 : Operation not permitted
-syscalls/getresuid02_16	BROK	getresuid02 1 TBROK : getresuid02.c:171: setreuid(-1, 65534) Fails, errno:1 : Operation not permitted
-syscalls/getresuid03	BROK	getresuid03 1 TBROK : getresuid03.c:173: setresuid(-1, 0, -1) Fails, errno:1 : Operation not permitted
-syscalls/getresuid03_16	BROK	getresuid03 1 TBROK : getresuid03.c:173: setresuid(-1, 0, -1) Fails, errno:1 : Operation not permitted
+syscalls/getresuid02	PASS
+syscalls/getresuid02_16	CONF	getresuid02 1 TCONF : compat_16.h:141: 16-bit version of getresuid() is not supported on your p
+syscalls/getresuid03	PASS
+syscalls/getresuid03_16	CONF	getresuid03 1 TCONF : compat_16.h:141: 16-bit version of getresuid() is not supported on your p
 syscalls/getrlimit01	PASS
 syscalls/getrlimit02	PASS
 syscalls/getrlimit03	PASS
@@ -2138,7 +2138,7 @@ syscalls/getrusage02	PASS
 syscalls/getrusage03	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/getrusage04	CONF	getrusage04 1 TCONF : getrusage04.c:202: Test is not supported on a virtual machine
 syscalls/getsid01	PASS
-syscalls/getsid02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/getsid02	PASS
 syscalls/getsockname01	TIMEOUT
 syscalls/getsockopt01	TIMEOUT
 syscalls/getsockopt02	BROK	getsockopt02.c:35: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
@@ -2155,8 +2155,8 @@ syscalls/getxattr02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getxattr03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getxattr04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getxattr05	CONF	tst_test.c:1429: TCONF: <sys/xattr.h> or <sys/acl.h> does not exist.
-syscalls/init_module01	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
-syscalls/init_module02	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
+syscalls/init_module01	CONF	tst_module.c:72: TCONF: Failed to find module 'init_module.ko'
+syscalls/init_module02	CONF	tst_module.c:72: TCONF: Failed to find module 'init_module.ko'
 syscalls/inotify01	CONF	inotify01.c:133: TCONF: syscall(253) __NR_inotify_init not supported on your arch
 syscalls/inotify02	CONF	inotify02.c:188: TCONF: syscall(253) __NR_inotify_init not supported on your arch
 syscalls/inotify03	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2228,15 +2228,15 @@ syscalls/ioctl_pidfd05	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable k
 syscalls/ioctl_pidfd06	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/ioctl_sg01	CONF	ioctl_sg01.c:120: TCONF: Could not find any usable SCSI device
 syscalls/ioperm01	FAIL	ioperm01.c:33: TFAIL: ioperm() failed for port address 1021, errno=38 : ENOSYS: ENOSYS (38)
-syscalls/ioperm02	BROK	ioperm02.c:53: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/ioperm02	FAIL	ioperm02.c:69: TFAIL: Unexpected results for Invalid I/O address ; returned -1 (expected -1), errno 38 (expected errno 22): ENOSYS (38)
 syscalls/iopl01	FAIL	iopl01.c:34: TFAIL: iopl() failed for level 0, errno=38 : ENOSYS: ENOSYS (38)
-syscalls/iopl02	BROK	iopl02.c:53: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/iopl02	FAIL	iopl02.c:42: TFAIL: Invalid privilege level returned -1 expected -1, expected EINVAL got : ENOSYS (38)
 syscalls/ioprio_get01	CONF	ioprio.h:22: TCONF: syscall(252) __NR_ioprio_get not supported on your arch
 syscalls/ioprio_set01	CONF	ioprio.h:22: TCONF: syscall(252) __NR_ioprio_get not supported on your arch
 syscalls/ioprio_set02	CONF	ioprio.h:27: TCONF: syscall(251) __NR_ioprio_set not supported on your arch
 syscalls/ioprio_set03	CONF	ioprio.h:27: TCONF: syscall(251) __NR_ioprio_set not supported on your arch
 syscalls/kcmp01	CONF	kcmp.h:36: TCONF: syscall(312) __NR_kcmp not supported on your arch
-syscalls/kcmp02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/kcmp02	CONF	kcmp.h:36: TCONF: syscall(312) __NR_kcmp not supported on your arch
 syscalls/kcmp03	FAIL	kcmp03.c:71: TFAIL: clone() Failed: ENOSYS (38)
 syscalls/keyctl01	CONF	keyctl.h:52: TCONF: syscall(250) __NR_keyctl not supported on your arch
 syscalls/keyctl02	BROK	keyctl02.c:138: TBROK: Failed to open FILE '/proc/sys/kernel/keys/root_maxkeys' for reading: ENOENT (2)
@@ -2269,7 +2269,7 @@ syscalls/keyctl28	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel
 syscalls/keyctl29	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/keyctl30	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/kill02	PASS
-syscalls/kill03	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/kill03	PASS
 syscalls/kill05	BROK	kill05.c:89: TBROK: shmget(1627390008, 4096, 3b6) failed: ENOSYS (38)
 syscalls/kill06	PASS
 syscalls/kill08	PASS
@@ -2295,7 +2295,7 @@ syscalls/leapsec01	BROK	leapsec01.c:87: TBROK: adjtimex: ENOSYS (38)
 syscalls/lgetxattr01	BROK	lgetxattr01.c:51: TBROK: symlink(testfile,symlink) failed: EPERM (1)
 syscalls/lgetxattr02	BROK	lgetxattr02.c:65: TBROK: symlink(testfile,symlink) failed: EPERM (1)
 syscalls/link02	PASS
-syscalls/link04	BROK	link04.c:81: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/link04	PASS
 syscalls/link05	PASS
 syscalls/link08	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/linkat01	PASS
@@ -2328,8 +2328,8 @@ syscalls/lsm_list_modules02	CONF	lsm_list_modules02.c:132: TCONF: /sys/kernel/se
 syscalls/lsm_set_self_attr01	CONF	tst_security.c:40: TCONF: /sys/kernel/security/lsm file is not present
 syscalls/lstat01	PASS
 syscalls/lstat01_64	PASS
-syscalls/lstat02	BROK	lstat02.c:88: TBROK: seteuid(65534) failed: EPERM (1)
-syscalls/lstat02_64	BROK	lstat02.c:88: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/lstat02	PASS
+syscalls/lstat02_64	PASS
 syscalls/lstat03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/lstat03_64	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/madvise01	BROK	madvise01.c:67: TBROK: mount(tmp_madvise, tmp_madvise, tmpfs, 0, 0) failed: ENOSYS (38)
@@ -2514,14 +2514,14 @@ syscalls/nice03	BROK	nice03.c:28: TBROK: getpriority(0, 0) failed: ENOSYS (38)
 syscalls/nice04	FAIL	nice04.c:30: TFAIL: nice(-10) should fail with EPERM: ENOSYS (38)
 syscalls/nice05	BROK	nice05.c:94: TBROK: sched_setaffinity(): ENOSYS (38)
 syscalls/open01	PASS
-syscalls/open02	BROK	open02.c:40: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/open02	FAIL	open02.c:47: TFAIL: open() unprivileged O_RDONLY | O_NOATIME succeeded
 syscalls/open03	PASS
 syscalls/open04	BROK	open04.c:41: TBROK: Expected EMFILE but got 28
 syscalls/open06	PASS
 syscalls/open07	PASS
 syscalls/open08	FAIL	open08.c:50: TFAIL: O_RDWR expected ENAMETOOLONG: ENOENT (2)
 syscalls/open09	PASS
-syscalls/open10	BROK	open10.c:103: TBROK: setreuid(4294967295, 65534) failed: EPERM (1)
+syscalls/open10	FAIL	open10.c:53: TFAIL: dir_b/nosetgid: Incorrect group, 65534 != 4
 syscalls/open11	BROK	open11.c:297: TBROK: symlink(t_reg,t_symlink_reg) failed: EPERM (1)
 syscalls/open12	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/open13	FAIL	open13.c:76: TFAIL: read() on original FD succeeded
@@ -2600,7 +2600,7 @@ syscalls/ppoll01	PASS
 syscalls/prctl01	PASS
 syscalls/prctl02	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/prctl03	CONF	prctl03.c:69: TCONF: prctl() doesn't support PR_SET_CHILD_SUBREAPER
-syscalls/prctl05	BROK	prctl05.c:67: TBROK: Failed to open FILE '/proc/self/task/3/comm' for reading: ENOENT (2)
+syscalls/prctl05	PASS
 syscalls/prctl06	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/prctl07	CONF	prctl07.c:166: TCONF: kernel doesn't support PR_CAP_AMBIENT
 syscalls/prctl08	FAIL	prctl08.c:69: TFAIL: Min prctl(PR_GET_TIMERSLACK) expected 1 got 10000000
@@ -2683,14 +2683,14 @@ syscalls/readahead02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/readdir01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/readdir21	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/readlink01	PASS
-syscalls/readlink03	BROK	readlink03.c:91: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/readlink03	FAIL	readlink03.c:66: TFAIL: readlink() sueeeeded unexpectedly
 syscalls/readlinkat01	BROK	readlinkat01.c:70: TBROK: symlink(readlink_file,readlink_symlink) failed: EPERM (1)
 syscalls/readlinkat02	FAIL	readlinkat02.c:54: TFAIL: readlinkat(3, symlink_file, NULL, 0) succeeded
 syscalls/readv01	PASS
 syscalls/readv02	FAIL	readv02.c:72: TFAIL: readv(4, 0x.., 1) succeeded
 syscalls/realpath01	BROK	realpath01.c:28: TBROK: chroot(cve-2018-1000001) failed: ENOSYS (38)
 syscalls/reboot01	FAIL	reboot01.c:32: TFAIL: reboot(LINUX_REBOOT_CMD_CAD_ON) failed: EPERM (1)
-syscalls/reboot02	BROK	reboot02.c:43: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/reboot02	FAIL	reboot02.c:39: TFAIL: INVALID_CMD expected EINVAL: EPERM (1)
 syscalls/recv01	TIMEOUT
 syscalls/recvfrom01	TIMEOUT
 syscalls/recvmmsg01	TIMEOUT
@@ -2708,7 +2708,7 @@ syscalls/rename05	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/rename06	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/rename07	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/rename08	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/rename09	BROK	rename09.c:45: TBROK: seteuid(2) failed: EPERM (1)
+syscalls/rename09	PASS
 syscalls/rename10	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/rename11	BROK	rename11 1 TBROK : tst_device.c:450: Failed to acquire device
 syscalls/rename12	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2726,7 +2726,7 @@ syscalls/request_key05	CONF	request_key05.c:29: TCONF: syscall(249) __NR_request
 syscalls/request_key06	CONF	keyctl.h:36: TCONF: syscall(249) __NR_request_key not supported on your arch
 syscalls/rmdir01	PASS
 syscalls/rmdir02	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/rmdir03	BROK	rmdir03.c:77: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/rmdir03	PASS
 syscalls/rt_sigaction01	SIGNAL	signal 11
 syscalls/rt_sigaction02	FAIL	rt_sigaction02 1 TFAIL : rt_sigaction02.c:111: rt_sigaction call succeeded: result = 0 got error 0:but expected 14
 syscalls/rt_sigaction03	PASS
@@ -2746,24 +2746,24 @@ syscalls/sched_get_priority_min01	FAIL	sched_get_priority_min01.c:40: TFAIL: SCH
 syscalls/sched_get_priority_min02	PASS
 syscalls/sched_getaffinity01	BROK	tst_test.c:1973: TBROK: Test killed by SIGSEGV!
 syscalls/sched_getattr01	BROK	sched_getattr01.c:50: TBROK: sched_setattr(0, {size=48, policy=6}, 0) failed: EINVAL (22)
-syscalls/sched_getattr02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_getattr02	PASS
 syscalls/sched_getparam01	PASS
-syscalls/sched_getparam03	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_getparam03	FAIL	sched_getparam03.c:42: TFAIL: sched_getparam() with invalid address for param expected EINVAL: EFAULT (14)
 syscalls/sched_getscheduler01	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
-syscalls/sched_getscheduler02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_getscheduler02	PASS
 syscalls/sched_rr_get_interval01	CONF	tst_sched.h:33: TCONF: syscall(144) __NR_sched_setscheduler not supported on your arch
 syscalls/sched_rr_get_interval02	CONF	tst_sched.h:33: TCONF: syscall(144) __NR_sched_setscheduler not supported on your arch
 syscalls/sched_rr_get_interval03	CONF	tst_sched.h:33: TCONF: syscall(144) __NR_sched_setscheduler not supported on your arch
-syscalls/sched_setaffinity01	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_setaffinity01	CONF	sched_setaffinity01.c:69: TCONF: syscall(203) __NR_sched_setaffinity not supported on your arch
 syscalls/sched_setattr01	FAIL	sched_setattr01.c:54: TFAIL: sched_setattr() with valid parameters failed: EINVAL (22)
-syscalls/sched_setattr02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_setattr02	PASS
 syscalls/sched_setparam01	CONF	tst_sched.h:43: TCONF: sched_setparam not supported
 syscalls/sched_setparam02	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
 syscalls/sched_setparam03	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
-syscalls/sched_setparam04	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
-syscalls/sched_setparam05	BROK	sched_setparam05.c:28: TBROK: seteuid(65534) failed: EPERM (1)
-syscalls/sched_setscheduler01	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
-syscalls/sched_setscheduler02	BROK	sched_setscheduler02.c:45: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/sched_setparam04	CONF	tst_sched.h:43: TCONF: sched_setparam not supported
+syscalls/sched_setparam05	CONF	tst_sched.h:43: TCONF: sched_setparam not supported
+syscalls/sched_setscheduler01	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
+syscalls/sched_setscheduler02	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
 syscalls/sched_setscheduler03	BROK	sched_setscheduler03.c:78: TBROK: setrlimit(13,0x..) failed: EPERM (1)
 syscalls/sched_setscheduler04	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/sched_yield01	PASS
@@ -2825,21 +2825,21 @@ syscalls/set_thread_area02	CONF	tst_test.c:1432: TCONF: This arch 'x86_64' is no
 syscalls/set_tid_address01	PASS
 syscalls/setdomainname01	FAIL	setdomainname01.c:18: TFAIL: setdomainname() failed: 38: ENOSYS (38)
 syscalls/setdomainname02	FAIL	setdomainname02.c:39: TFAIL: unexpected errno: 38, expected: 22: ENOSYS (38)
-syscalls/setdomainname03	BROK	setdomainname03.c:38: TBROK: seteuid(65534) failed: EPERM (1)
-syscalls/setegid01	BROK	setegid01.c:30: TBROK: getresgid(0x.., 0x.., 0x..) failed: ENOSYS (38)
-syscalls/setegid02	BROK	setegid02.c:22: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/setdomainname03	FAIL	setdomainname03.c:27: TFAIL: unexpected errno: 38, expected: EPERM: ENOSYS (38)
+syscalls/setegid01	PASS
+syscalls/setegid02	PASS
 syscalls/setfsgid01	FAIL	setfsgid01.c:37: TFAIL: SETFSGID(nobody_gid) retval -1 != 0: ENOSYS (38)
 syscalls/setfsgid01_16	CONF	compat_tst_16.h:119: TCONF: 16-bit version of setfsgid() is not supported on your platform
-syscalls/setfsgid02	BROK	setfsgid02.c:34: TBROK: seteuid(65534) failed: EPERM (1)
-syscalls/setfsgid02_16	BROK	setfsgid02.c:34: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/setfsgid02	FAIL	setfsgid02.c:45: TFAIL: EUID 65534: setfsgid() returned -1
+syscalls/setfsgid02_16	CONF	compat_tst_16.h:119: TCONF: 16-bit version of setfsgid() is not supported on your platform
 syscalls/setfsgid03	FAIL	setfsgid03 1 TFAIL : setfsgid03.c:67: setfsgid() failed unexpectedly: TEST_ERRNO=ENOSYS(38): Function not implemented
 syscalls/setfsgid03_16	CONF	setfsgid03_16 1 TCONF : compat_16.h:122: 16-bit version of setfsgid() is not supported on your p
 syscalls/setfsuid01	FAIL	setfsuid01.c:35: TFAIL: setfsuid(65534) retval -1 != 0: ENOSYS (38)
 syscalls/setfsuid01_16	CONF	compat_tst_16.h:114: TCONF: 16-bit version of setfsuid() is not supported on your platform
 syscalls/setfsuid02	FAIL	setfsuid02.c:26: TFAIL: SETFSUID(invalid_uid) retval -1 != 0: ENOSYS (38)
 syscalls/setfsuid02_16	CONF	compat_tst_16.h:114: TCONF: 16-bit version of setfsuid() is not supported on your platform
-syscalls/setfsuid03	BROK	setfsuid03.c:33: TBROK: getresuid(0x.., 0x.., 0x..) failed: ENOSYS (38)
-syscalls/setfsuid03_16	BROK	setfsuid03.c:33: TBROK: getresuid(0x.., 0x.., 0x..) failed: ENOSYS (38)
+syscalls/setfsuid03	FAIL	setfsuid03.c:37: TFAIL: SETFSUID(ruid) retval -1 != 65534: ENOSYS (38)
+syscalls/setfsuid03_16	CONF	compat_tst_16.h:114: TCONF: 16-bit version of setfsuid() is not supported on your platform
 syscalls/setfsuid04	FAIL
 syscalls/setfsuid04_16	CONF	setfsuid04_16 1 TCONF : compat_16.h:117: 16-bit version of setfsuid() is not supported on your p
 syscalls/setgid01	PASS
@@ -2852,17 +2852,17 @@ syscalls/setgroups01	PASS
 syscalls/setgroups01_16	CONF	compat_tst_16.h:79: TCONF: 16-bit version of getgroups() is not supported on your platform
 syscalls/setgroups02	FAIL	setgroups02.c:24: TFAIL: SETGROUPS(1, groups_set) failed: EINVAL (22)
 syscalls/setgroups02_16	CONF	compat_tst_16.h:74: TCONF: 16-bit version of setgroups() is not supported on your platform
-syscalls/setgroups03	BROK	setgroups03.c:46: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/setgroups03	FAIL	setgroups03.c:48: TFAIL: setgroups(33, groups_list) succeeded
 syscalls/setgroups03_16	CONF	compat_tst_16.h:74: TCONF: 16-bit version of setgroups() is not supported on your platform
 syscalls/sethostname01	FAIL	setdomainname01.c:18: TFAIL: sethostname() failed: 38: ENOSYS (38)
 syscalls/sethostname02	FAIL	setdomainname02.c:39: TFAIL: unexpected errno: 38, expected: 22: ENOSYS (38)
-syscalls/sethostname03	BROK	setdomainname03.c:38: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/sethostname03	FAIL	setdomainname03.c:27: TFAIL: unexpected errno: 38, expected: EPERM: ENOSYS (38)
 syscalls/setitimer01	PASS
 syscalls/setitimer02	PASS
 syscalls/setns01	CONF	setns01.c:149: TCONF: syscall(308) __NR_setns not supported on your arch
 syscalls/setns02	CONF	setns02.c:154: TCONF: syscall(308) __NR_setns not supported on your arch
 syscalls/setpgid01	PASS
-syscalls/setpgid02	BROK	setpgid02.c:45: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/setpgid02	FAIL	setpgid02.c:52: TFAIL: setpgid(2, 3) expected ESRCH: EPERM (1)
 syscalls/setpgid03	BROK	setpgid03.c:41: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/setpgrp01	PASS
 syscalls/setpgrp02	PASS
@@ -2872,41 +2872,41 @@ syscalls/setregid01	PASS
 syscalls/setregid01_16	CONF	compat_tst_16.h:128: TCONF: 16-bit version of setregid() is not supported on your platform
 syscalls/setregid02	PASS
 syscalls/setregid02_16	CONF	compat_tst_16.h:128: TCONF: 16-bit version of setregid() is not supported on your platform
-syscalls/setregid03	BROK	setregid03.c:68: TBROK: setregid(1, 2) failed: EPERM (1)
-syscalls/setregid03_16	BROK	setregid03.c:68: TBROK: setregid(1, 2) failed: EPERM (1)
-syscalls/setregid04	FAIL	setregid04.c:70: TFAIL: setregid(1, -1) failed: EPERM (1)
+syscalls/setregid03	PASS
+syscalls/setregid03_16	CONF	compat_tst_16.h:128: TCONF: 16-bit version of setregid() is not supported on your platform
+syscalls/setregid04	PASS
 syscalls/setregid04_16	CONF	compat_tst_16.h:128: TCONF: 16-bit version of setregid() is not supported on your platform
-syscalls/setresgid01	BROK	setresgid01.c:66: TBROK: getresgid(0x.., 0x.., 0x..) failed: ENOSYS (38)
+syscalls/setresgid01	PASS
 syscalls/setresgid01_16	CONF	compat_tst_16.h:138: TCONF: 16-bit version of setresgid() is not supported on your platform
-syscalls/setresgid02	BROK	setresgid02.c:65: TBROK: setregid(4294967295, 1, 1) failed: EPERM (1)
-syscalls/setresgid02_16	BROK	setresgid02.c:65: TBROK: setregid(4294967295, 1, 1) failed: EPERM (1)
-syscalls/setresgid03	BROK	tst_uid.c:102: TBROK: getresgid(0x.., 0x.., 0x..) failed: ENOSYS (38)
+syscalls/setresgid02	PASS
+syscalls/setresgid02_16	CONF	compat_tst_16.h:138: TCONF: 16-bit version of setresgid() is not supported on your platform
+syscalls/setresgid03	PASS
 syscalls/setresgid03_16	CONF	compat_tst_16.h:138: TCONF: 16-bit version of setresgid() is not supported on your platform
-syscalls/setresgid04	FAIL	setresgid04.c:25: TFAIL: SETRESGID(-1, ltpuser->pw_gid, -1) failed: EPERM (1)
+syscalls/setresgid04	PASS
 syscalls/setresgid04_16	CONF	compat_tst_16.h:138: TCONF: 16-bit version of setresgid() is not supported on your platform
-syscalls/setresuid01	BROK	tst_uid.c:77: TBROK: getresuid(0x.., 0x.., 0x..) failed: ENOSYS (38)
+syscalls/setresuid01	PASS
 syscalls/setresuid01_16	CONF	compat_tst_16.h:133: TCONF: 16-bit version of setresuid() is not supported on your platform
-syscalls/setresuid02	BROK	setresuid02.c:55: TBROK: setreuid(65534, 1, 65534) failed: EPERM (1)
-syscalls/setresuid02_16	BROK	setresuid02.c:55: TBROK: setreuid(65534, 1, 65534) failed: EPERM (1)
-syscalls/setresuid03	BROK	setresuid03.c:52: TBROK: setreuid(0, 1, 1) failed: EPERM (1)
-syscalls/setresuid03_16	BROK	setresuid03.c:52: TBROK: setreuid(0, 1, 1) failed: EPERM (1)
-syscalls/setresuid04	FAIL	setresuid04.c:41: TFAIL: SETRESUID(-1, ltpuser->pw_uid, -1) failed: EPERM (1)
+syscalls/setresuid02	PASS
+syscalls/setresuid02_16	CONF	compat_tst_16.h:133: TCONF: 16-bit version of setresuid() is not supported on your platform
+syscalls/setresuid03	PASS
+syscalls/setresuid03_16	CONF	compat_tst_16.h:133: TCONF: 16-bit version of setresuid() is not supported on your platform
+syscalls/setresuid04	PASS
 syscalls/setresuid04_16	CONF	compat_tst_16.h:133: TCONF: 16-bit version of setresuid() is not supported on your platform
-syscalls/setresuid05	FAIL	setresuid05.c:31: TFAIL: SETRESUID(-1, ltpuser->pw_uid, -1) failed: EPERM (1)
+syscalls/setresuid05	PASS
 syscalls/setresuid05_16	CONF	compat_tst_16.h:133: TCONF: 16-bit version of setresuid() is not supported on your platform
 syscalls/setreuid01	PASS
 syscalls/setreuid01_16	CONF	compat_tst_16.h:124: TCONF: 16-bit version of setreuid() is not supported on your platform
-syscalls/setreuid02	BROK	tst_uid.c:77: TBROK: getresuid(0x.., 0x.., 0x..) failed: ENOSYS (38)
+syscalls/setreuid02	PASS
 syscalls/setreuid02_16	CONF	compat_tst_16.h:124: TCONF: 16-bit version of setreuid() is not supported on your platform
-syscalls/setreuid03	BROK	tst_uid.c:77: TBROK: getresuid(0x.., 0x.., 0x..) failed: ENOSYS (38)
+syscalls/setreuid03	PASS
 syscalls/setreuid03_16	CONF	compat_tst_16.h:124: TCONF: 16-bit version of setreuid() is not supported on your platform
 syscalls/setreuid04	PASS
 syscalls/setreuid04_16	CONF	compat_tst_16.h:124: TCONF: 16-bit version of setreuid() is not supported on your platform
-syscalls/setreuid05	BROK	tst_uid.c:77: TBROK: getresuid(0x.., 0x.., 0x..) failed: ENOSYS (38)
+syscalls/setreuid05	PASS
 syscalls/setreuid05_16	CONF	compat_tst_16.h:124: TCONF: 16-bit version of setreuid() is not supported on your platform
 syscalls/setreuid06	PASS
 syscalls/setreuid06_16	CONF	compat_tst_16.h:124: TCONF: 16-bit version of setreuid() is not supported on your platform
-syscalls/setreuid07	FAIL	setreuid07.c:42: TFAIL: SETREUID(-1, ltpuser->pw_uid) failed: EPERM (1)
+syscalls/setreuid07	PASS
 syscalls/setreuid07_16	CONF	compat_tst_16.h:124: TCONF: 16-bit version of setreuid() is not supported on your platform
 syscalls/setrlimit01	FAIL	setrlimit01 2 TFAIL : setrlimit01.c:172: setrlimit failed to set RLIMIT_FSIZE, errno = 0
 syscalls/setrlimit02	PASS
@@ -2964,7 +2964,7 @@ syscalls/sigaction02	PASS
 syscalls/sigaltstack01	PASS
 syscalls/sigaltstack02	PASS
 syscalls/sighold02	BROK	sighold02.c:97: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/signal01	BROK	signal01.c:63: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
+syscalls/signal01	PASS
 syscalls/signal02	PASS
 syscalls/signal03	PASS
 syscalls/signal04	PASS
@@ -3012,8 +3012,8 @@ syscalls/statfs01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/statfs01_64	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/statfs02	PASS
 syscalls/statfs02_64	PASS
-syscalls/statfs03	BROK	statfs03.c:29: TBROK: seteuid(65534) failed: EPERM (1)
-syscalls/statfs03_64	BROK	statfs03.c:29: TBROK: seteuid(65534) failed: EPERM (1)
+syscalls/statfs03	PASS
+syscalls/statfs03_64	PASS
 syscalls/statmount01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/statmount02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/statmount03	BROK	statmount03.c:107: TBROK: unshare(131072) failed: ENOSYS (38)
@@ -3097,7 +3097,7 @@ syscalls/timerfd_settime02	BROK	tst_taint.c:43: TBROK: Failed to open FILE '/pro
 syscalls/times01	PASS
 syscalls/times03	FAIL	times03.c:116: TFAIL: buf2.tms_stime = 0
 syscalls/tkill01	PASS
-syscalls/tkill02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/tkill02	FAIL	tkill02.c:43: TFAIL: tst_syscall(__NR_tkill) expecting EINVAL expected EINVAL: ESRCH (3)
 syscalls/truncate02	PASS
 syscalls/truncate02_64	PASS
 syscalls/truncate03	BROK	truncate03.c:86: TBROK: seteuid(65534) failed: EPERM (1)
@@ -3141,7 +3141,7 @@ syscalls/utime06	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/utime07	PASS
 syscalls/utimensat01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/utimes01	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/vfork01	BROK	vfork01.c:31: TBROK: getresuid(0x.., 0x.., 0x..) failed: ENOSYS (38)
+syscalls/vfork01	PASS
 syscalls/vfork02	PASS
 syscalls/vhangup01	CONF	vhangup01.c:32: TCONF: syscall(153) __NR_vhangup not supported on your arch
 syscalls/vhangup02	CONF	vhangup02.c:29: TCONF: syscall(153) __NR_vhangup not supported on your arch
@@ -3151,9 +3151,9 @@ syscalls/vmsplice03	BROK	vmsplice03.c:34: TBROK: vmsplice() failed: ENOSYS (38)
 syscalls/vmsplice04	BROK	vmsplice04.c:82: TBROK: Initial vmsplice() to fill pipe failed: ENOSYS (38)
 syscalls/wait01	PASS
 syscalls/wait02	PASS
-syscalls/wait401	BROK	wait401.c:28: TBROK: Failed to open FILE '/proc/3/stat' for reading: ENOENT (2)
-syscalls/wait402	BROK	wait402.c:28: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
-syscalls/wait403	BROK	tst_taint.c:43: TBROK: Failed to open FILE '/proc/sys/kernel/tainted' for reading: ENOENT (2)
+syscalls/wait401	PASS
+syscalls/wait402	PASS
+syscalls/wait403	FAIL	wait403.c:29: TFAIL: wait4 fails with ESRCH expected ESRCH: ECHILD (10)
 syscalls/waitid01	PASS
 syscalls/waitid02	PASS
 syscalls/waitid03	PASS

@@ -70,7 +70,7 @@ pub(super) fn find(raw: &str) -> Result<Program, u64> {
     }
     names.push(path.clone());
     // The kernel's own name for the program that runs, which is opened as such.
-    let own = path == "/proc/self/exe" && !found.asks_dir;
+    let own = super::procpid::as_self(&path) == "/proc/self/exe" && !found.asks_dir;
     if own || !missing(&path) {
         return Ok(Program { path, names });
     }

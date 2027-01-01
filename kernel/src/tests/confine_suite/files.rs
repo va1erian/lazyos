@@ -377,3 +377,53 @@ pub fn fabricated_entries() -> Result<(), String> {
         Ok(())
     })
 }
+
+/// Under `/proc`, and through `os.lazy.process.v1`, a confined task finds its
+/// own process and no other, not even its own user's.
+pub fn proc_shows_itself() -> Result<(), String> {
+    use crate::ipc::kernel_services::process;
+    const ENOENT: i64 = -2;
+    let parts = ["", "/stat", "/status", "/comm", "/task"];
+    with_world(|| {
+        let other = crate::tests::parked::task()?;
+        credentials::set(other, Cred::new(USER_CRED.0, USER_CRED.1, 0, 0, 0));
+        let me = task::spawn_fork().map_err(|error| format!("fork: {error}"))?;
+        as_plain_user();
+        check!(process::list(0).contains(&other), "the user's list");
+        for part in parts {
+            let path = format!("/proc/{other}{part}");
+            check!(opens(&path, O_RDONLY), "the plain user cannot open {path}");
+        }
+        confine_as_user(RULES, &[])?;
+        credentials::set(me, credentials::of(task::KERNEL_TASK));
+        task::harness::switch_current(me);
+        for part in parts {
+            let path = format!("/proc/{other}{part}");
+            let got = openat(&path, O_RDONLY);
+            check!(got == ENOENT, "open {path}: {got}");
+            for path in [format!("/proc/{me}{part}"), format!("/proc/self{part}")] {
+                check!(opens(&path, O_RDONLY), "its own {path}");
+            }
+        }
+        check!(
+            process::list(0) == [me] && process::list(me).is_empty(),
+            "the service lists {:?}",
+            process::list(0)
+        );
+        check!(
+            process::describe(other, None).is_none() && process::threads(other, 0).is_none(),
+            "the service tells of another process"
+        );
+        check!(
+            process::describe(me, None).is_some() && process::threads(me, 0) == Some(vec![me]),
+            "its own process"
+        );
+        check!(opens("/proc", O_RDONLY), "/proc");
+        check!(opens("/proc/sys/kernel/pid_max", O_RDONLY), "pid_max");
+        task::harness::switch_current(task::KERNEL_TASK);
+        task::harness::finish(me, 0);
+        task::reap_child().ok_or("not reapable")?;
+        task::harness::finish(other, 0);
+        Ok(())
+    })
+}

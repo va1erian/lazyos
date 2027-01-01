@@ -78,8 +78,8 @@ file-server mounts) are on the deny list unless declared, and the kernel's raw
   docs and code say *tool label* and *development run* and never overload them.
 * **Rules.** `pkgstore::rules::tool::compile` produces, in order: an explicit
   deny for each interface in `devtool::DENY` that applies, then `allow
-  ANY_INTERFACE / ANY_METHOD`. Nine rules for a plain tool (eight denies and
-  the allow-all; the Playground's `rules=9`), so the 256 limit disappears as a concern. The
+  ANY_INTERFACE / ANY_METHOD`. Twelve rules for a plain tool (eleven denies
+  and the allow-all; the Playground's `rules=12`), so the 256 limit disappears as a concern. The
   kernel's rule engine already has first-match-wins, wildcards and explicit denies
   (`kernel/src/ipc/acl.rs`); **no new rule semantics are needed**.
 * **The deny list** (`devtool::DENY` in `libs/devtool`, a draft for review in
@@ -92,7 +92,9 @@ file-server mounts) are on the deny list unless declared, and the kernel's raw
     `Resolve` is a DNS channel out and `Ping` an ICMP one, neither needs a
     socket) and `os.lazy.mount.v1` (`mountd` starts an FTP or SMB daemon for
     the caller's uid). Without them "no network unless listed" would be false;
-  * the label policy loader, which is never a parcel a service receives anyway.
+  * the label policy loader, which is never a parcel a service receives anyway;
+  * `os.lazy.identity.v1`: changing ids takes a capability no tool holds;
+  * webd's network and browser-profile scopes.
   `elevd` is *not* denied: its prompt is trusted and names the requester, which
   is what makes a script that asks for an administrator visible and honest.
 * **Raw sockets follow the same rule** (`kernel/src/ipc/confine.rs`,

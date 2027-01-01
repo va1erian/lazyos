@@ -1,4 +1,4 @@
-//! Synthetic `/proc` files that describe the system rather than a process:
+//! The fabricated `/proc`: its directories, and the mount tables
 //! `/proc/mounts` (also reached as `/proc/self/mounts`) and
 //! `/proc/self/mountinfo`. Tools such as BusyBox `df` and `mount` find out
 //! what is mounted by reading them.
@@ -30,7 +30,7 @@ enum Kind {
 
 impl Kind {
     fn at(path: &str) -> Option<Kind> {
-        match path {
+        match &*super::procpid::as_self(path) {
             "/proc/mounts" | "/proc/self/mounts" => Some(Kind::Mounts),
             "/proc/self/mountinfo" => Some(Kind::MountInfo),
             _ => None,
@@ -146,11 +146,13 @@ fn render_mountinfo(table: &[Mount]) -> String {
 }
 
 /// The bytes of the fabricated file at `path`, if it is one: a mount table
-/// here, a machine or process file ([`super::procinfo`]) or an `/etc` file
-/// ([`super::etcfs`]).
+/// here, a machine file ([`super::procinfo`]), a process's
+/// ([`super::procpid`]) or an `/etc` file ([`super::etcfs`]).
 pub(super) fn contents(path: &str) -> Option<Vec<u8>> {
     let Some(kind) = Kind::at(path) else {
-        return super::procinfo::contents(path).or_else(|| super::etcfs::contents(path));
+        return super::procinfo::contents(path)
+            .or_else(|| super::procpid::contents(path))
+            .or_else(|| super::etcfs::contents(path));
     };
     let table = mount_table();
     let text = match kind {
@@ -160,16 +162,17 @@ pub(super) fn contents(path: &str) -> Option<Vec<u8>> {
     Some(text.into_bytes())
 }
 
-/// Metadata for the fabricated file at `path`: a world-readable regular file
-/// as long as its current contents.
+/// Metadata for the fabricated entry at `path`: a world-readable regular file
+/// as long as its current contents, or a process's directory.
 pub(super) fn meta(path: &str) -> Option<Meta> {
     if let Some(meta) = super::etcfs::meta(path) {
         return Some(meta);
     }
     let Some(kind) = Kind::at(path) else {
-        let index = super::procinfo::FILES
-            .iter()
-            .position(|file| *file == path.replace("/proc/thread-self/", "/proc/self/"))?;
+        let files = super::procinfo::FILES;
+        let Some(index) = files.iter().position(|file| *file == path) else {
+            return super::procpid::meta(path);
+        };
         let size = super::procinfo::contents(path)?.len() as u64;
         return Some(file_meta(INFO_INO + index as u64, size));
     };
@@ -211,10 +214,12 @@ pub(super) fn children(dir: &str) -> Option<Vec<(String, bool)>> {
     match dir {
         "/etc" => names.extend(super::etcfs::names()),
         "/proc" => {
-            names.push((String::from("self"), true));
+            names.extend(super::procpid::pids().into_iter().map(|pid| (pid, true)));
+            for dir in ["self", "sys", "thread-self"] {
+                names.push((String::from(dir), true));
+            }
             files("/proc/", &mut names);
         }
-        "/proc/self" => files("/proc/self/", &mut names),
         "/dev" => {
             let nodes = super::path::DEVICES.iter().chain(super::path::TERMINALS);
             names.extend(
@@ -226,7 +231,13 @@ pub(super) fn children(dir: &str) -> Option<Vec<(String, bool)>> {
             let open = crate::tty::pty::Pty::slaves();
             names.extend(open.into_iter().map(|index| (format!("{index}"), false)));
         }
-        _ => return super::etcmap::children(dir),
+        _ if super::procpid::as_self(dir) == "/proc/self" => {
+            names.extend(super::procpid::children(dir)?);
+            files("/proc/self/", &mut names);
+        }
+        "/proc/sys" => names.push((String::from("kernel"), true)),
+        "/proc/sys/kernel" => files("/proc/sys/kernel/", &mut names),
+        _ => return super::procpid::children(dir).or_else(|| super::etcmap::children(dir)),
     }
     Some(names)
 }

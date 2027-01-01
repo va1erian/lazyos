@@ -28,8 +28,10 @@
 
 pub mod client;
 mod endpoint;
+pub mod identity;
 mod message;
 pub mod mqueue;
+pub mod process;
 pub mod shm;
 mod types;
 pub mod vfs;

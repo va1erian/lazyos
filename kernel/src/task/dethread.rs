@@ -23,9 +23,12 @@ pub fn dethread() -> Result<(), ExecRace> {
     };
     // The common exec: a single-threaded process has nothing to end.
     if signal::exec_siblings_left(aspace, me) == 0 {
+        // Unless it is what an ended leader left.
+        super::family::take_over();
         return Ok(());
     }
     signal::begin_exec(aspace, me)?;
+    super::family::take_over();
     loop {
         if signal::exec_siblings_left(aspace, me) == 0 {
             return Ok(());

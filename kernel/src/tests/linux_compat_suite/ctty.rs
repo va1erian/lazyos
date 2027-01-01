@@ -220,6 +220,50 @@ pub fn ctty_job_control() -> Result<(), String> {
     Ok(())
 }
 
+/// Any thread acts for its process on a terminal, and so does the program that
+/// a thread's `execve` left under the pid.
+pub fn ctty_from_a_thread() -> Result<(), String> {
+    fresh()?;
+    let leader = new_session(0)?;
+    let (master, index) = new_pty()?;
+    let slave = open_slave(index, O_NOCTTY);
+    let worker = super::threadsig::group::thread()?;
+    let take = |who: &str| -> Result<(), String> {
+        check!(
+            sys(IOCTL, &[slave, TIOCSCTTY, 0]) == 0 && tiocgsid(slave) == leader as u64,
+            "{who}: TIOCSCTTY"
+        );
+        check!(set_fg(slave, leader) == 0, "{who}: TIOCSPGRP");
+        Ok(())
+    };
+    let free = |who: &str| -> Result<(), String> {
+        check!(sys(IOCTL, &[slave, TIOCNOTTY, 0]) == 0, "{who}: TIOCNOTTY");
+        let pty = crate::tty::pty::Pty::find_slave(index).ok_or("no slave")?;
+        check!(
+            pty.with_ldisc(|l| l.session) == 0,
+            "{who}: the terminal is still the session's"
+        );
+        Ok(())
+    };
+    task::harness::switch_current(worker);
+    take("a thread")?;
+    task::harness::switch_current(leader);
+    free("the leader")?;
+    take("the leader")?;
+    task::harness::switch_current(worker);
+    check!(task::dethread().is_ok(), "dethread refused");
+    task::set_aspace(crate::mem::new_user_table().ok_or("no table")?);
+    check!(set_fg(slave, leader) == 0, "the new program: TIOCSPGRP");
+    free("the new program")?;
+    take("the new program")?;
+    free("the new program, again")?;
+    sys(3, &[slave]);
+    sys(3, &[master]);
+    task::harness::reset();
+    check!(crate::tty::pty::Pty::live() == 0, "a pty leaked");
+    Ok(())
+}
+
 /// Soak: a session leader acquires, steers and releases fresh terminals
 /// hundreds of times; nothing leaks and it ends without a terminal.
 pub fn ctty_soak() -> Result<(), String> {

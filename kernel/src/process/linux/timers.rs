@@ -48,13 +48,13 @@ fn arming_process() -> AddressSpace {
     aspace
 }
 
-/// The caller's quota identity: its uid, and whether it may arm timers
+/// The caller's quota identity: who pays for it, and whether it may arm timers
 /// faster and in greater number than a program with no capability.
 fn caller() -> Caller {
-    let cred = credentials::of(task::current());
+    let me = task::current();
     Caller {
-        uid: cred.uid,
-        privileged: cred.has_cap(CAP_SYS_ADMIN),
+        uid: credentials::payer_of(me),
+        privileged: credentials::of(me).has_cap(CAP_SYS_ADMIN),
     }
 }
 

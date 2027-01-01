@@ -97,8 +97,9 @@ fn applet_name(path: &str) -> Option<&str> {
 fn synthetic_dir(path: &str) -> bool {
     matches!(
         path,
-        "/" | "/bin" | "/sbin" | "/usr" | "/dev" | "/dev/pts" | "/proc" | "/proc/self" | "/etc"
-    ) || super::etcmap::is_dir(path)
+        "/" | "/bin" | "/sbin" | "/usr" | "/dev" | "/dev/pts" | "/proc" | "/etc"
+    ) || super::procinfo::DIRS.contains(&path)
+        || super::etcmap::is_dir(path)
 }
 
 /// The data devices (`/dev/null` and friends, see [`open_device_fd`]).

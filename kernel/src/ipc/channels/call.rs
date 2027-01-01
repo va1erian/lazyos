@@ -100,6 +100,7 @@ pub fn begin_call_owned(
         let queued = Queued {
             sender: me,
             origin: SenderId::of(me),
+            payer: credentials::payer_of(me),
             method,
             flags: parcel_flags,
             txn: Some(txn_id),
@@ -110,12 +111,12 @@ pub fn begin_call_owned(
         // Per-uid queue quota (issue #103), then take the buffer references and
         // finish the channel move before the request is visible, so a callee
         // that runs immediately finds the objects already in the message.
-        if let Err(error) = charge_queued(queued.origin.uid, queued_bytes) {
+        if let Err(error) = charge_queued(queued.payer, queued_bytes) {
             channel.drops += 1;
             return Err(error);
         }
         if let Err(error) = retain_objects(&queued) {
-            release_queued_quota(queued.origin.uid, queued_bytes);
+            release_queued_quota(queued.payer, queued_bytes);
             channel.drops += 1;
             return Err(error);
         }
@@ -264,7 +265,7 @@ pub fn reply_owned(txn_id: u64, parcel_bytes: Vec<u8>) -> Result<(), Error> {
         // collects can hold only its quota of them. One over the quota ends
         // the call instead (the caller is told it timed out) and the replier
         // is told why.
-        let uid = credentials::of(caller).uid;
+        let uid = credentials::payer_of(caller);
         let bytes = parcel_bytes.len() as u64;
         let refusal = match quota::charge(uid, Resource::QueueBytes, bytes) {
             Ok(()) => {

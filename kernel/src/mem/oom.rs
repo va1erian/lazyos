@@ -44,7 +44,7 @@ pub fn kill(slot: usize) -> usize {
     );
     // A reservation's page the uid's quota would not cover ends the same way
     // (`mem::demand_resolve`): say so, once, instead of a line per refusal.
-    let uid = crate::ipc::credentials::of(slot).uid;
+    let uid = crate::ipc::credentials::payer_of(slot);
     let held = crate::quota::stats(uid);
     let index = crate::quota::Resource::UserMemory.index();
     if held.usage[index].saturating_add(super::PAGE_SIZE) > held.limits[index] {

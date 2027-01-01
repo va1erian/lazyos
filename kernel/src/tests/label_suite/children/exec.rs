@@ -194,3 +194,37 @@ pub fn child_label_real_execve() -> Result<(), String> {
         Ok(())
     })
 }
+
+/// A program started by a lowered task has the lowered identity alone, where
+/// Linux would leave it the real one (docs/architecture/identity.md).
+pub fn exec_leaves_no_way_up() -> Result<(), String> {
+    use crate::ipc::credentials::{Change, Ids, Whose};
+    const NOBODY: u32 = 65534;
+    fresh_children()?;
+    task::set_blocked(false);
+    crate::arch::irq::without(|| {
+        crate::fs::install_abi_ramfs_for_test();
+        let _ = crate::fs::abi_create(Id::ROOT, HELPER_PATH, 0o755);
+        let helper = elf_of(&exec_program(NOWHERE, &HELPER_EPILOGUE));
+        crate::fs::abi_write(Id::ROOT, HELPER_PATH, 0, &helper).map_err(|e| e.message())?;
+        let peer = spawn_peer(Cred::ROOT)?;
+        credentials::change_ids(peer, Whose::User, Change::Each(None, Some(NOBODY), None))
+            .map_err(|error| format!("lower: {error:?}"))?;
+        check!(
+            credentials::ids_of(peer, Whose::User).real == 0,
+            "nothing held before the exec"
+        );
+        let status = run_to_exit(peer)?;
+        check!(status == ALLOWED, "the helper exited {status}");
+        // The slot keeps its last stamp until it is used again.
+        let ids = credentials::ids_of(peer, Whose::User);
+        let lowered = Ids {
+            real: NOBODY,
+            effective: NOBODY,
+            saved: NOBODY,
+        };
+        check!(ids == lowered, "after the exec: {ids:?}");
+        check!(credentials::of(peer).caps == 0, "capabilities");
+        Ok(())
+    })
+}

@@ -38,7 +38,7 @@ pub fn charge_ticks(slot: usize, ticks: u64) {
     if ticks == 0 {
         return;
     }
-    let Some(cred) = crate::ipc::credentials::try_of(slot) else {
+    let Some(uid) = crate::ipc::credentials::try_payer_of(slot) else {
         pending.fetch_add(ticks, Ordering::Relaxed);
         return;
     };
@@ -46,7 +46,7 @@ pub fn charge_ticks(slot: usize, ticks: u64) {
         pending.fetch_add(ticks, Ordering::Relaxed);
         return;
     };
-    let entry = entry_for(&mut quotas, cred.uid);
+    let entry = entry_for(&mut quotas, uid);
     let index = Resource::CpuTicks.index();
     entry.usage[index] = entry.usage[index].saturating_add(ticks);
     entry.peak[index] = entry.peak[index].max(entry.usage[index]);

@@ -68,7 +68,9 @@ struct State {
 pub struct Memfd {
     name: String,
     /// The uid that pays for the pages.
-    uid: u32,
+    payer: u32,
+    /// The uid that owns the file, as `fstat` tells.
+    owner: u32,
     /// The descriptor's file offset.
     offset: AtomicU64,
     state: Mutex<State>,
@@ -87,14 +89,15 @@ pub fn live_pages() -> usize {
 
 impl Memfd {
     /// A new empty memfd named `name` (without the `/memfd:` prefix) whose
-    /// pages are charged to `uid`.
-    pub fn new(name: &str, uid: u32) -> Option<alloc::sync::Arc<Memfd>> {
+    /// pages are charged to `payer` and whose owner is `owner`.
+    pub fn new(name: &str, payer: u32, owner: u32) -> Option<alloc::sync::Arc<Memfd>> {
         let mut owned = String::new();
         owned.try_reserve_exact(name.len()).ok()?;
         owned.push_str(name);
         Some(alloc::sync::Arc::new(Memfd {
             name: owned,
-            uid,
+            payer,
+            owner,
             offset: AtomicU64::new(0),
             state: Mutex::new(State {
                 pages: BTreeMap::new(),
@@ -108,9 +111,9 @@ impl Memfd {
         &self.name
     }
 
-    /// The uid the pages are charged to (the file's owner).
-    pub fn uid(&self) -> u32 {
-        self.uid
+    /// The uid of the file's owner.
+    pub fn owner(&self) -> u32 {
+        self.owner
     }
 
     /// The file size in bytes.
@@ -154,12 +157,12 @@ impl Memfd {
                 (live < page_budget()).then_some(live + 1)
             })
             .map_err(|_| MemfdError::NoSpace)?;
-        if quota::charge(self.uid, Resource::UserMemory, PAGE_SIZE).is_err() {
+        if quota::charge(self.payer, Resource::UserMemory, PAGE_SIZE).is_err() {
             LIVE_PAGES.fetch_sub(1, Ordering::AcqRel);
             return Err(MemfdError::NoMemory);
         }
         let Some(frame) = alloc_zeroed_frame() else {
-            quota::release(self.uid, Resource::UserMemory, PAGE_SIZE);
+            quota::release(self.payer, Resource::UserMemory, PAGE_SIZE);
             LIVE_PAGES.fetch_sub(1, Ordering::AcqRel);
             return Err(MemfdError::NoMemory);
         };
@@ -207,7 +210,7 @@ impl Memfd {
     /// Return one page to the pool and give its charge back.
     fn release_page(&self, frame: u64) {
         free_frame(PhysAddr::new(frame));
-        quota::release(self.uid, Resource::UserMemory, PAGE_SIZE);
+        quota::release(self.payer, Resource::UserMemory, PAGE_SIZE);
         LIVE_PAGES.fetch_sub(1, Ordering::AcqRel);
     }
 

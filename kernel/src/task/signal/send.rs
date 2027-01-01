@@ -12,7 +12,7 @@ use super::{
 };
 use crate::ipc::credentials::{self, CAP_KILL};
 use crate::mem::AddressSpace;
-use crate::task::{process, TaskState, KERNEL_TASK, MAX_TASKS, TASKS};
+use crate::task::{family, process, Task, TaskState, KERNEL_TASK, MAX_TASKS, TASKS};
 
 /// The first user task the kernel starts is `init`; `kill(-1)` never reaches
 /// it (Linux exempts pid 1 from broadcast signals).
@@ -20,11 +20,12 @@ const INIT_TASK: usize = 1;
 
 /// Whether `caller` may send `sig` to `target`.
 ///
-/// Allowed: itself, the kernel task, a target whose uid equals the caller's,
+/// Allowed: its own process, the kernel task, a target of the same user
+/// ([`credentials::same_user`]),
 /// a holder of `CAP_KILL`, and `SIGCONT` within one login session (Linux's
 /// job-control exception).
 pub(super) fn may_signal(caller: usize, target: usize, sig: u8) -> bool {
-    if caller == target || caller == KERNEL_TASK {
+    if caller == KERNEL_TASK || family::same_process(&TASKS.lock(), caller, target) {
         return true;
     }
     // A confined label (`ipc::confine`) signals only its own process: its
@@ -39,7 +40,7 @@ pub(super) fn may_signal(caller: usize, target: usize, sig: u8) -> bool {
     }
     let sender = credentials::of(caller);
     let victim = credentials::of(target);
-    if sender.has_cap(CAP_KILL) || sender.uid == victim.uid {
+    if sender.has_cap(CAP_KILL) || credentials::same_user(caller, target) {
         return true;
     }
     sig == SIGCONT && sender.session != 0 && sender.session == victim.session
@@ -110,20 +111,26 @@ fn send_many(caller: usize, targets: &SlotList, sig: u8, info: SigInfo) -> Resul
     }
 }
 
-/// `kill(-pgid, sig)`: every task in the group, including the caller's group.
-fn kill_group(caller: usize, pgid: usize, sig: u8, info: SigInfo) -> Result<(), SignalError> {
+/// The pid of each process with a running thread `wanted` holds for (it is given
+/// the pid too). A signal to several processes is one signal to each, not one
+/// to each thread, and as one to the pid: judged by the leader's ids, and sent
+/// on to a running thread if the leader has ended.
+fn processes(wanted: impl Fn(usize, &Task) -> bool) -> SlotList {
     let mut targets = SlotList::new();
-    {
-        let tasks = TASKS.lock();
-        for slot in 1..MAX_TASKS {
-            if tasks[slot]
-                .as_ref()
-                .is_some_and(|task| task.pgid == pgid && task.state != TaskState::Done)
-            {
-                targets.push(slot);
-            }
+    let tasks = TASKS.lock();
+    for slot in 1..MAX_TASKS {
+        let pid = family::leader_of(&tasks, slot);
+        let task = tasks[slot].as_ref();
+        if task.is_some_and(|task| task.state != TaskState::Done && wanted(pid, task)) {
+            targets.push(pid);
         }
     }
+    targets
+}
+
+/// `kill(-pgid, sig)`: every process in the group, including the caller's group.
+fn kill_group(caller: usize, pgid: usize, sig: u8, info: SigInfo) -> Result<(), SignalError> {
+    let targets = processes(|_, task| task.pgid == pgid);
     if targets.is_empty() {
         return Err(SignalError::NoSuchProcess);
     }
@@ -131,7 +138,7 @@ fn kill_group(caller: usize, pgid: usize, sig: u8, info: SigInfo) -> Result<(), 
 }
 
 /// A terminal's own signal (`^C`, `SIGWINCH`, the hang-up) for its
-/// foreground group: the kernel sends it to the tasks of `pgid` in session
+/// foreground group: the kernel sends it to the processes of `pgid` in session
 /// `sid` only, each re-checked at delivery ([`Expect`]), so a group id or a
 /// slot recycled by another session never receives it.
 pub fn kill_terminal_group(pgid: usize, sid: usize, sig: u8) -> Result<(), SignalError> {
@@ -139,17 +146,7 @@ pub fn kill_terminal_group(pgid: usize, sid: usize, sig: u8) -> Result<(), Signa
         return Err(SignalError::Invalid);
     }
     let expect = Expect { pgid, sid };
-    let mut targets = SlotList::new();
-    {
-        let tasks = TASKS.lock();
-        for slot in 1..MAX_TASKS {
-            if tasks[slot].as_ref().is_some_and(|task| {
-                task.pgid == pgid && task.sid == sid && task.state != TaskState::Done
-            }) {
-                targets.push(slot);
-            }
-        }
-    }
+    let targets = processes(|_, task| task.pgid == pgid && task.sid == sid);
     let mut delivered = false;
     for target in targets.iter() {
         let info = SigInfo::kernel();
@@ -185,21 +182,11 @@ pub fn kill_all_but(
         .iter()
         .filter_map(|&slot| slot_info(slot).map(|(aspace, _)| aspace))
         .collect();
-    let mut targets = SlotList::new();
-    {
-        let tasks = TASKS.lock();
-        for slot in (INIT_TASK + 1)..MAX_TASKS {
-            let Some(task) = tasks[slot].as_ref() else {
-                continue;
-            };
-            if task.state != TaskState::Done
-                && Some(task.aspace) != caller_aspace
-                && !spared_aspace.contains(&task.aspace)
-            {
-                targets.push(slot);
-            }
-        }
-    }
+    let targets = processes(|pid, task| {
+        pid > INIT_TASK
+            && Some(task.aspace) != caller_aspace
+            && !spared_aspace.contains(&task.aspace)
+    });
     if targets.is_empty() {
         return Err(SignalError::NoSuchProcess);
     }

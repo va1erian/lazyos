@@ -412,7 +412,7 @@ fn wait_code(state: TaskState) -> u64 {
             WaitKind::Signal => wait::SIGNAL,
             WaitKind::Slot => wait::SLOT,
             WaitKind::UnixAccept => wait::UNIX_ACCEPT,
-            WaitKind::Block => wait::BLOCK,
+            WaitKind::Block | WaitKind::Work => wait::BLOCK,
         },
         _ => wait::NONE,
     }

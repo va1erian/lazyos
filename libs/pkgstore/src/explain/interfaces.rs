@@ -173,6 +173,11 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
         "See your open windows, switch between them, open the start menu, launch apps and refresh the menu and desktop icons",
     ),
     ("os.lazy.sysmond.v1", LOW, "Read CPU and memory statistics"),
+    (
+        "os.lazy.process.v1",
+        LOW,
+        "See which programs are running",
+    ),
     ("os.lazy.timed.v1", LOW, "Read the time and the time zone"),
     (
         "os.lazy.messenger.topics.v1",
@@ -247,6 +252,11 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
         "os.lazy.init.app.events.v1",
         LOW,
         "Receive the requests to open again or to quit",
+    ),
+    (
+        "os.lazy.identity.v1",
+        LOW,
+        "See which user it runs as, and give up rights it has",
     ),
     (
         "os.lazy.mqueue.v1",

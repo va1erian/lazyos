@@ -3,6 +3,8 @@
 **What it is.** A few Messenger interfaces answered by the kernel, inside the
 caller's own call, instead of by a service task: `os.lazy.vfs.v1` (files by path:
 symbolic links and what goes with them, and [FIFOs](fifos.md)),
+`os.lazy.identity.v1` (the caller's own ids, [identity.md](identity.md)),
+`os.lazy.process.v1` (the processes of the system, [procfs.md](procfs.md)),
 `os.lazy.shm.v1` (shared memory objects by name,
 [shared-memory.md](shared-memory.md)) and `os.lazy.mqueue.v1` (message queues by
 name, [message-queues.md](message-queues.md)).
@@ -11,10 +13,12 @@ name, [message-queues.md](message-queues.md)).
 
 | Path | Role |
 |---|---|
-| `idl/vfs.midl` | The interface; client and server code are generated |
+| `idl/vfs.midl`, `idl/identity.midl`, `idl/process.midl` | The interfaces; client and server code are generated |
 | `kernel/src/ipc/kernel_services.rs` | The list of services, their registration at boot, the request a generated `dispatch` reads |
 | `kernel/src/ipc/kernel_services/vfs.rs` | The methods: a path resolved, then one `fs::abi_*` call |
 | `kernel/src/ipc/kernel_services/vfs/fifo.rs` | The FIFO methods: descriptors in the caller's own table, and no method waits |
+| `kernel/src/ipc/kernel_services/identity.rs` | The methods: one `credentials::change_ids` call each |
+| `kernel/src/ipc/kernel_services/process.rs` | The methods, and what a caller may be told |
 | `kernel/src/ipc/kernel_services/shm.rs`, `idl/shm.midl` | The same for the files of `/dev/shm` |
 | `kernel/src/ipc/kernel_services/mqueue.rs`, `idl/mqueue.midl` | POSIX message queues: one `ipc::mqueue` call each |
 | `kernel/src/ipc/channels/served.rs` | A channel whose far side is a kernel function |
@@ -57,16 +61,20 @@ service is the standard error field with a Linux errno.
   passing a handle on, or calling through one that another user resolved, gives
   no more than resolving the name does.
 * **A handler never decides who may do what.** It calls what the Linux call
-  calls. A check that only one of the two makes is a bug.
+  calls. A check that only one of the two makes is a bug. In
+  `os.lazy.process.v1` what a caller may be told is decided in the service's
+  own functions, because `/proc` is written from those same functions.
 * **`Resolve` and `Connect` both work.** `Connect` makes a private channel the
   kernel serves too, charged to the client and freed when the client closes it.
   Closing a resolved handle ends nothing for others.
 * **A task that serves a disk gets `EAGAIN`** while another task waits in a
   filesystem, as from the native file calls: it could be waiting for itself.
 * **Labels.** An app needs the interface in its manifest. A confined label also
-  has its file rules asked about every path. Developer tools may call it
-  (`tools/devtool/reviewed_interfaces.txt`): it opens nothing their file calls
-  do not.
+  has its file rules asked about every path. Developer tools may call
+  `os.lazy.vfs.v1` (`tools/devtool/reviewed_interfaces.txt`), which opens nothing
+  their file calls do not, and `os.lazy.process.v1`, which tells what `/proc`
+  does, and are denied `os.lazy.identity.v1`
+  (`devtool::DENY`).
 
 ## Adding one
 

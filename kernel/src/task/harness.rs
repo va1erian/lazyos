@@ -1,6 +1,9 @@
 //! Test-harness hooks (issue #62), compiled only with `LAZYOS_TESTS=1`. They let
 //! the in-kernel suite drive task bookkeeping without a running scheduler.
 
+mod fds;
+pub use fds::*;
+
 use super::{select_next, PriorityClass, TaskState, WakeReason, KERNEL_TASK, TASKS};
 use crate::mem::AddressSpace;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -178,56 +181,6 @@ pub fn set_state(index: usize, state: TaskState) {
         }
     }
     super::runq::sync(&tasks, index);
-}
-
-/// Classify `fd` in another task's descriptor table, so a test can verify
-/// `fork` inheritance without switching `current()`.
-pub fn fd_kind_at(slot: usize, fd: usize) -> super::FdKind {
-    let tasks = TASKS.lock();
-    match tasks[slot].as_ref().and_then(|task| task.fds.get(fd)) {
-        Some(entry) => match entry {
-            super::Fd::Pty { .. } => super::FdKind::Pty,
-            super::Fd::Closed => super::FdKind::Closed,
-            super::Fd::Terminal => super::FdKind::Terminal,
-            super::Fd::File { .. } => super::FdKind::File,
-            super::Fd::Vfs { .. } => super::FdKind::Vfs,
-            super::Fd::Pipe { .. } | super::Fd::Fifo { .. } => super::FdKind::Pipe,
-            super::Fd::Socket { .. } => super::FdKind::Socket,
-            super::Fd::Event { .. } => super::FdKind::EventFd,
-            super::Fd::Epoll { .. } => super::FdKind::Epoll,
-            super::Fd::UnixListener { .. } => super::FdKind::Listener,
-            super::Fd::Unbound { .. } => super::FdKind::Unbound,
-            super::Fd::Inet { .. } => super::FdKind::Inet,
-            super::Fd::Endpoint { .. } => super::FdKind::Endpoint,
-            super::Fd::Memfd { .. } => super::FdKind::Memfd,
-            super::Fd::Queue { .. } => super::FdKind::Queue,
-        },
-        _ => super::FdKind::Closed,
-    }
-}
-
-/// Slots in the current task's descriptor table (open or not): the bound a
-/// test iterates to when it checks that every descriptor is closed.
-pub fn fd_table_len() -> usize {
-    TASKS.lock()[super::current()]
-        .as_ref()
-        .map_or(0, |task| task.fds.len())
-}
-
-/// Open descriptors in `slot`'s table.
-pub fn fd_open_count(slot: usize) -> usize {
-    TASKS.lock()[slot]
-        .as_ref()
-        .map_or(0, |task| task.fds.iter().count())
-}
-
-/// Whether `fd` in another task's table has `FD_CLOEXEC`.
-pub fn fd_cloexec_at(slot: usize, fd: usize) -> bool {
-    let tasks = TASKS.lock();
-    tasks[slot]
-        .as_ref()
-        .and_then(|task| task.fds.flags(fd))
-        .is_some_and(|flags| flags & super::FD_CLOEXEC != 0)
 }
 
 /// The slot the scheduler would pick next, without switching to it or
@@ -496,5 +449,12 @@ pub fn set_group(slot: usize, pgid: usize, sid: usize) {
     if let Some(task) = TASKS.lock()[slot].as_mut() {
         task.pgid = pgid;
         task.sid = sid;
+    }
+}
+
+/// Let `slot` have run for `ticks`.
+pub fn set_cpu_ticks(slot: usize, ticks: u64) {
+    if let Some(task) = TASKS.lock()[slot].as_mut() {
+        task.cpu_ticks = ticks;
     }
 }

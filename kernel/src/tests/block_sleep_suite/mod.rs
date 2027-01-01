@@ -13,7 +13,7 @@ use super::*;
 use crate::arch::time;
 use crate::block::{self, BlockDevice};
 use crate::task::wait::WaitQueue;
-use crate::task::WaitKind;
+use crate::task::{self, TaskState, WaitKind};
 
 mod ata;
 mod ext2;

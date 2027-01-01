@@ -125,7 +125,7 @@ fn spawn_linux_in<I: Image + ?Sized>(
     // kernel-started program with the root default: the slot may still hold a
     // dead task's identity.
     match parent {
-        Some(parent) => credentials::inherit(parent, index),
+        Some(parent) => credentials::inherit_program(parent, index),
         None => credentials::reset_for_task(index),
     }
     // A new program starts with clean x87/SSE registers.

@@ -37,6 +37,7 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     linux_suite::mmap_reserve::CASES,
     linux_compat_suite::CASES,
     linux_compat_suite::EXECMEM_CASES,
+    linux_compat_suite::procs::CASES,
     loader_suite::CASES,
     loader_suite::dynamic::CASES,
     sched_suite::CASES,

@@ -33,15 +33,15 @@ pub(super) const USR2: u8 = signal::SIGUSR2;
 pub(super) use signal::bit;
 
 /// One process: a leader and its threads, all in one address space.
-pub(super) struct Group {
-    pub(super) leader: usize,
-    pub(super) threads: Vec<usize>,
-    pub(super) table: crate::mem::AddressSpace,
+pub(in crate::tests::linux_compat_suite) struct Group {
+    pub(in crate::tests::linux_compat_suite) leader: usize,
+    pub(in crate::tests::linux_compat_suite) threads: Vec<usize>,
+    pub(in crate::tests::linux_compat_suite) table: crate::mem::AddressSpace,
 }
 
 impl Group {
     /// The leader first, then the threads.
-    pub(super) fn members(&self) -> Vec<usize> {
+    pub(in crate::tests::linux_compat_suite) fn members(&self) -> Vec<usize> {
         let mut all = vec![self.leader];
         all.extend(&self.threads);
         all
@@ -116,7 +116,7 @@ impl Group {
 
 /// A process of `n` threads plus its leader, `USR1` and `USR2` caught
 /// process-wide, the leader the current task.
-pub(super) fn group(n: usize) -> Result<Group, String> {
+pub(in crate::tests::linux_compat_suite) fn group(n: usize) -> Result<Group, String> {
     fresh()?;
     signal::harness::reset();
     let leader = task::spawn_fork().map_err(|error| format!("leader: {error}"))?;
@@ -155,14 +155,14 @@ pub(super) fn group(n: usize) -> Result<Group, String> {
 }
 
 /// A new thread of the current task's process.
-pub(super) fn thread() -> Result<usize, String> {
+pub(in crate::tests::linux_compat_suite) fn thread() -> Result<usize, String> {
     task::spawn_thread("threadsig", process::USER_STACK_TOP, 0, 0)
         .map_err(|error| format!("thread: {error}"))
 }
 
 /// Remove finished threads the way the scheduler does once it has switched
 /// away from each: the slot is freed, the shared table stays.
-pub(super) fn reclaim_threads(slots: &[usize]) {
+pub(in crate::tests::linux_compat_suite) fn reclaim_threads(slots: &[usize]) {
     for &slot in slots {
         task::harness::finish(slot, 0);
         task::harness::switch_current(slot);
@@ -172,7 +172,7 @@ pub(super) fn reclaim_threads(slots: &[usize]) {
 }
 
 /// End the process and everything in it, releasing its address space.
-pub(super) fn teardown(group: &Group) -> Result<(), String> {
+pub(in crate::tests::linux_compat_suite) fn teardown(group: &Group) -> Result<(), String> {
     reclaim_threads(&group.threads);
     task::harness::switch_current(task::KERNEL_TASK);
     task::harness::finish(group.leader, 0);

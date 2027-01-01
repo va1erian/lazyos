@@ -100,6 +100,30 @@ linux_setuid_unprivileged_refused linux-abi the Linux personality has no WebAsse
 linux_setuid_privileged_drop_is_irreversible linux-abi the Linux personality has no WebAssembly ABI backend
 linux_setres_partial_and_unchanged linux-abi the Linux personality has no WebAssembly ABI backend
 linux_setuid_soak_never_widens linux-abi the Linux personality has no WebAssembly ABI backend
+proc_files_of_a_process trusted hands the syscall surface kernel buffers, and needs fork too
+proc_files_of_threads trusted hands the syscall surface kernel buffers, and needs fork too
+proc_cpu_time_never_falls trusted hands the syscall surface kernel buffers, and needs fork too
+proc_exec_from_a_thread trusted hands the syscall surface kernel buffers, and needs fork too
+proc_group_is_the_process trusted hands the syscall surface kernel buffers, and needs fork too
+proc_group_signal_is_one fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_lowered_thread_signals_its_own fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_stamps_reach_the_leader fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_native_exec_from_a_thread trusted hands the syscall surface kernel buffers, and needs fork too
+proc_thread_pages trusted hands the syscall surface kernel buffers, and needs fork too
+proc_states trusted hands the syscall surface kernel buffers, and needs fork too
+proc_names trusted hands the syscall surface kernel buffers, and needs fork too
+proc_other_users trusted hands the syscall surface kernel buffers, and needs fork too
+proc_system_files trusted hands the syscall surface kernel buffers, and needs linux-abi too
+proc_service_methods trusted hands the syscall surface kernel buffers, and needs fork too
+proc_service_pages trusted hands the syscall surface kernel buffers, and needs linux-abi too
+proc_soak trusted hands the syscall surface kernel buffers, and needs fork too
+proc_exec_soak trusted hands the syscall surface kernel buffers, and needs fork too
+linux_ids_lower_and_return trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_ids_rules linux-abi the Linux personality has no WebAssembly ABI backend
+linux_ids_of_others fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+linux_ids_keep_the_books trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_ids_memfd trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_ids_soak linux-abi the Linux personality has no WebAssembly ABI backend
 linux_getrandom_unique_within_tick trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_getrandom_statistics trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_entropy_reseeds trusted hands the syscall surface kernel buffers, and needs linux-abi too
@@ -254,6 +278,7 @@ compat_pty_flow_canonical trusted hands the syscall surface kernel buffers, and 
 compat_pty_flow_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
 compat_pty_slave_owner trusted hands the syscall surface kernel buffers, and needs fork too
 compat_ctty_job_control trusted hands the syscall surface kernel buffers, and needs fork too
+compat_ctty_from_a_thread trusted hands the syscall surface kernel buffers, and needs fork too
 compat_ctty_soak trusted hands the syscall surface kernel buffers, and needs fork too
 compat_terminal_signal_stays_in_session fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 compat_terminal_signal_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -464,6 +489,7 @@ label_child_may_not_start_programs linux-abi the Linux personality has no WebAss
 label_child_not_entered_with_handles program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_soak program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_real_execve fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+label_exec_leaves_no_way_up fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 label_tool_default_allow_rules program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_tool_register_verdicts program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_tool_register_syscalls program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
@@ -612,6 +638,7 @@ dev_irq_channel_soak_no_leaks trusted hands the syscall surface kernel buffers, 
 dev_irq_rate_holds_a_storm trusted hands the syscall surface kernel buffers
 dev_irq_rate_spares_a_busy_line trusted hands the syscall surface kernel buffers, and needs fork too
 dev_irq_rate_soak_storms trusted hands the syscall surface kernel buffers
+dev_claim_bills_the_home_user trusted hands the syscall surface kernel buffers, and needs fork too
 dev_sys_claim_release_roundtrip fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_sys_claim_refusals_are_atomic fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 dev_sys_acl_is_class_specific fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -1005,6 +1032,8 @@ spawn_stdio_hands_descriptors trusted hands the syscall surface kernel buffers, 
 spawn_soak_dev_label_cycles trusted hands the syscall surface kernel buffers, and needs disk too
 native_exec_argv_with_spaces_reaches_program trusted hands the syscall surface kernel buffers, and needs program too
 native_exec_spawn_inherits_fds_args_and_reports_status trusted hands the syscall surface kernel buffers, and needs program too
+native_exec_a_lost_launch_leaves_no_child program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
+native_exec_a_launch_settles_the_pid program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 native_exec_reap_is_specific_to_the_child program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 native_exec_failures_report_errno_without_leaking trusted hands the syscall surface kernel buffers, and needs program too
 native_exec_background_program_is_reaped_through_the_shell trusted hands the syscall surface kernel buffers, and needs program too
@@ -1026,6 +1055,7 @@ confine_creation_and_change trusted hands the syscall surface kernel buffers, an
 confine_ancestors_are_only_visible trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_dot_dot_and_dirfds trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_fabricated_entries trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_proc_shows_itself trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_symlinks trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_vfs_service trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_shared_memory trusted hands the syscall surface kernel buffers, and needs linux-abi too

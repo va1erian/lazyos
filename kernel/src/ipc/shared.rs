@@ -86,7 +86,7 @@ pub fn create(size: u64) -> Result<u64, Error> {
     // once the refusals that cost nothing to check have passed (a refused
     // create must not grow the memory).
     over_limits(&mut REGISTRY.lock(), task::current(), size)?;
-    let uid = credentials::of(task::current()).uid;
+    let uid = credentials::payer_of(task::current());
     if quota::check(uid, Resource::KernelMemory, size).is_err() {
         return Err(Error::UserQuota);
     }
@@ -102,7 +102,7 @@ pub fn create(size: u64) -> Result<u64, Error> {
 /// (the caller's), or copied into it at `copy`.
 fn create_in(table: AddressSpace, size: u64, copy: Option<u64>) -> Result<u64, Error> {
     let slot = task::current();
-    let uid = credentials::of(slot).uid;
+    let uid = credentials::payer_of(slot);
     let pages = size / PAGE_SIZE;
 
     let mut registry = REGISTRY.lock();
@@ -175,7 +175,7 @@ fn create_in(table: AddressSpace, size: u64, copy: Option<u64>) -> Result<u64, E
     registry.buffers.push(Buffer {
         object_id,
         owner: slot,
-        owner_uid: uid,
+        payer: uid,
         size,
         share_only: false,
         frames,

@@ -323,6 +323,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("label_child_soak", children::child_label_soak),
     ("label_child_real_execve", children::child_label_real_execve),
     (
+        "label_exec_leaves_no_way_up",
+        children::exec_leaves_no_way_up,
+    ),
+    (
         "label_tool_grammar_and_interning",
         tool::grammar_and_interning,
     ),

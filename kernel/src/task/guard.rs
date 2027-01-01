@@ -81,7 +81,7 @@ pub struct State {
     /// demotions wait for the process's next summary.
     quiet: bool,
     /// Timer ticks that found the task in ring 3 (`PERF:CPU`'s user share).
-    user_ticks: u64,
+    pub(super) user_ticks: u64,
 }
 
 impl State {
