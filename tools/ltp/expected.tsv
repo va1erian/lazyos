@@ -1683,7 +1683,7 @@ syscalls/cachestat02	BROK	cachestat02.c:37: TBROK: shm_open error: ENOENT (2)
 syscalls/cachestat03	CONF	tst_hugepage.c:34: TCONF: hugetlbfs is not supported
 syscalls/cachestat04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/capget01	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
-syscalls/capget02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/capget02	CONF	capget02.c:57: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/capset01	CONF	capset01.c:41: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/capset02	CONF	capset02.c:85: TCONF: syscall(126) __NR_capset not supported on your arch
 syscalls/capset03	CONF	capset03.c:41: TCONF: syscall(126) __NR_capset not supported on your arch
@@ -1748,7 +1748,7 @@ syscalls/close_range01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/close_range02	CONF	close_range.h:25: TCONF: syscall(436) __NR_close_range not supported on your arch
 syscalls/confstr01	PASS
 syscalls/connect01	TIMEOUT
-syscalls/connect02	BROK	tst_taint.c:43: TBROK: Failed to open FILE '/proc/sys/kernel/tainted' for reading: ENOENT (2)
+syscalls/connect02	CONF	connect02.c:53: TCONF: socket(10, 1, 6) failed: EAFNOSUPPORT (97)
 syscalls/connect03	BROK	connect03.c:58: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/copy_file_range01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/copy_file_range02	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -1761,9 +1761,9 @@ syscalls/creat06	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/creat07	BROK	creat07.c:38: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/creat08	FAIL	creat08.c:55: TFAIL: dir_b/nosetgid: Incorrect group, 65534 != 4
 syscalls/creat09	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/delete_module01	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
+syscalls/delete_module01	CONF	tst_module.c:72: TCONF: Failed to find module 'dummy_del_mod.ko'
 syscalls/delete_module02	CONF	delete_module02.c:66: TCONF: syscall(176) __NR_delete_module not supported on your arch
-syscalls/delete_module03	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
+syscalls/delete_module03	CONF	tst_module.c:72: TCONF: Failed to find module 'dummy_del_mod.ko'
 syscalls/dirtyc0w	BROK	dirtyc0w.c:76: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/dirtyc0w_shmem	BROK	dirtyc0w_shmem.c:54: TBROK: mount(tmp_dirtyc0w_shmem, tmp_dirtyc0w_shmem, tmpfs, 0, 0) failed: ENOSYS (38)
 syscalls/dirtypipe	FAIL	dirtypipe.c:120: TFAIL: splice failed
@@ -1795,7 +1795,7 @@ syscalls/epoll_ctl04	FAIL	epoll_ctl04.c:61: TFAIL: epoll_ctl(..., EPOLL_CTL_ADD,
 syscalls/epoll_ctl05	PASS
 syscalls/epoll_ctl06	BROK	epoll_ctl06.c:69: TFAIL: epoll_ctl() on file succeeded
 syscalls/epoll_ctl07	PASS
-syscalls/epoll_pwait01	BROK	epoll_pwait01.c:60: TBROK: Failed to open FILE '/proc/3/stat' for reading: ENOENT (2)
+syscalls/epoll_pwait01	PASS
 syscalls/epoll_pwait02	PASS
 syscalls/epoll_pwait03	PASS
 syscalls/epoll_pwait04	PASS
@@ -1808,11 +1808,11 @@ syscalls/epoll_wait04	PASS
 syscalls/epoll_wait05	BROK	epoll_wait05.c:58: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/epoll_wait06	BROK	epoll_wait06.c:41: TBROK: fcntl(4,F_SETPIPE_SZ,...) failed: EINVAL (22)
 syscalls/epoll_wait07	FAIL	epoll_wait07.c:61: TFAIL: SAFE_EPOLL_WAIT(epfd, &evt_receive, 10, 0) (1) != 0 (0)
-syscalls/epoll_wait08	BROK	epoll_wait08.c:54: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
+syscalls/epoll_wait08	PASS
 syscalls/epoll_wait09	PASS
 syscalls/epoll_wait10	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
-syscalls/epoll_wait11	BROK	epoll_wait11.c:71: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
-syscalls/epoll_wait12	BROK	epoll_wait12.c:83: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
+syscalls/epoll_wait11	PASS
+syscalls/epoll_wait12	PASS
 syscalls/epoll_wait13	PASS
 syscalls/epoll_wait14	PASS
 syscalls/epoll_wait15	BROK	epoll_wait15.c:80: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
@@ -1991,8 +1991,8 @@ syscalls/file_attr02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/file_attr03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/file_attr04	CONF	fs.h:134: TCONF: syscall(469) __NR_file_setattr not supported on your arch
 syscalls/file_attr05	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/finit_module01	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
-syscalls/finit_module02	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
+syscalls/finit_module01	CONF	tst_module.c:72: TCONF: Failed to find module 'finit_module.ko'
+syscalls/finit_module02	CONF	tst_module.c:72: TCONF: Failed to find module 'finit_module.ko'
 syscalls/flistxattr01	BROK	flistxattr01.c:71: TBROK: fsetxattr(3, security.ltptest1, 0x.., 4, 1) failed: ENOSYS (38)
 syscalls/flistxattr02	BROK	flistxattr02.c:75: TBROK: fsetxattr(3, security.ltptest, 0x.., 4, 1) failed: ENOSYS (38)
 syscalls/flistxattr03	BROK	flistxattr03.c:64: TBROK: fsetxattr(4, security.ltptest, 0x.., 4, 1) failed: ENOSYS (38)
@@ -2052,25 +2052,25 @@ syscalls/futex_cmp_requeue01	BROK	futex_cmp_requeue01.c:103: TBROK: Failed to op
 syscalls/futex_cmp_requeue02	PASS
 syscalls/futex_cmp_requeue03	FAIL	futex_cmp_requeue03.c:71: TFAIL: uaddr2 unmapped succeeded
 syscalls/futex_wait01	PASS
-syscalls/futex_wait02	BROK	futex_wait02.c:35: TBROK: Failed to open FILE '/proc/3/stat' for reading: ENOENT (2)
-syscalls/futex_wait03	BROK	futex_wait03.c:33: TBROK: Failed to open FILE '/proc/3/stat' for reading: ENOENT (2)
+syscalls/futex_wait02	TIMEOUT	futex_wait02.c:40: TFAIL: futex_wake() failed: ENOENT (2)
+syscalls/futex_wait03	PASS
 syscalls/futex_wait04	PASS
 syscalls/futex_wait05	PASS
 syscalls/futex_wait06	PASS
-syscalls/futex_wait07	BROK	futex_wait07.c:63: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
+syscalls/futex_wait07	PASS
 syscalls/futex_wait_bitset01	PASS
 syscalls/futex_waitv01	CONF	futex2test.h:42: TCONF: syscall(449) __NR_futex_waitv not supported on your arch
 syscalls/futex_waitv02	CONF	futex2test.h:42: TCONF: syscall(449) __NR_futex_waitv not supported on your arch
 syscalls/futex_waitv03	BROK	futex_waitv03.c:47: TBROK: shmget(0, 4096, 3b6) failed: ENOSYS (38)
 syscalls/futex_wake01	PASS
-syscalls/futex_wake02	BROK	futex_utils.h:46: TBROK: opendir(/proc/4/task/) failed: ENOENT (2)
-syscalls/futex_wake03	BROK	futex_wake03.c:80: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
+syscalls/futex_wake02	PASS
+syscalls/futex_wake03	TIMEOUT	futex_wake03.c:43: TFAIL: futex_wake() woken up 0 children, expected 1: SUCCESS (0)
 syscalls/futex_wake04	CONF	tst_hugepage.c:34: TCONF: hugetlbfs is not supported
 syscalls/futex_wake05	FAIL	futex_wake05.c:67: TFAIL: uaddr unmapped succeeded
 syscalls/futimesat01	FAIL	futimesat01 5 TFAIL : futimesat01.c:85: futimesat() failed: TEST_ERRNO=EBADF(9): Bad file descriptor
 syscalls/get_mempolicy01	CONF	tst_test.c:1429: TCONF: test requires libnuma development packages with LIBNUMA_API_VERSION >= 2
 syscalls/get_mempolicy02	CONF	tst_test.c:1429: TCONF: test requires libnuma development packages with LIBNUMA_API_VERSION >= 2
-syscalls/get_robust_list01	BROK	get_robust_list01 1 TBROK : tst_pid.c:46: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: errno=ENOENT(2): No such file or directory
+syscalls/get_robust_list01	FAIL	get_robust_list01 3 TFAIL : get_robust_list01.c:144: get_robust_list failed unexpectedly: TEST_ERRNO=EPERM(1): Operation not permitted
 syscalls/getcontext01	CONF	tst_test.c:1429: TCONF: system doesn't have getcontext support
 syscalls/getcpu01	BROK	getcpu01.c:64: TBROK: sched_setaffinity(): ENOSYS (38)
 syscalls/getcpu02	PASS
@@ -2105,11 +2105,11 @@ syscalls/getitimer01	PASS
 syscalls/getitimer02	PASS
 syscalls/getpagesize01	PASS
 syscalls/getpeername01	TIMEOUT	getpeername01.c:90: TPASS: getpeername(sockfd, tc->sockaddr, tc->addrlen) : EBADF (9)
-syscalls/getpgid01	BROK	getpgid01.c:18: TBROK: Failed to open FILE '/proc/1/stat' for reading: ENOENT (2)
-syscalls/getpgid02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/getpgid01	PASS
+syscalls/getpgid02	PASS
 syscalls/getpgrp01	PASS
-syscalls/getpid01	BROK	getpid01.c:18: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
-syscalls/getppid01	BROK	getppid01.c:18: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/getpid01	PASS
+syscalls/getppid01	PASS
 syscalls/getppid02	PASS
 syscalls/getpriority01	FAIL	getpriority01.c:37: TFAIL: getpriority(0, 0) failed: ENOSYS (38)
 syscalls/getpriority02	FAIL	getpriority02.c:51: TFAIL: getpriority(-1, 0) should fail with EINVAL: ENOSYS (38)
@@ -2138,7 +2138,7 @@ syscalls/getrusage02	PASS
 syscalls/getrusage03	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/getrusage04	CONF	getrusage04 1 TCONF : getrusage04.c:202: Test is not supported on a virtual machine
 syscalls/getsid01	PASS
-syscalls/getsid02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/getsid02	PASS
 syscalls/getsockname01	TIMEOUT
 syscalls/getsockopt01	TIMEOUT
 syscalls/getsockopt02	BROK	getsockopt02.c:35: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
@@ -2155,8 +2155,8 @@ syscalls/getxattr02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getxattr03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getxattr04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getxattr05	CONF	tst_test.c:1429: TCONF: <sys/xattr.h> or <sys/acl.h> does not exist.
-syscalls/init_module01	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
-syscalls/init_module02	BROK	tst_kconfig.c:658: TBROK: fopen(/proc/cmdline,r) failed: ENOENT (2)
+syscalls/init_module01	CONF	tst_module.c:72: TCONF: Failed to find module 'init_module.ko'
+syscalls/init_module02	CONF	tst_module.c:72: TCONF: Failed to find module 'init_module.ko'
 syscalls/inotify01	CONF	inotify01.c:133: TCONF: syscall(253) __NR_inotify_init not supported on your arch
 syscalls/inotify02	CONF	inotify02.c:188: TCONF: syscall(253) __NR_inotify_init not supported on your arch
 syscalls/inotify03	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2236,7 +2236,7 @@ syscalls/ioprio_set01	CONF	ioprio.h:22: TCONF: syscall(252) __NR_ioprio_get not 
 syscalls/ioprio_set02	CONF	ioprio.h:27: TCONF: syscall(251) __NR_ioprio_set not supported on your arch
 syscalls/ioprio_set03	CONF	ioprio.h:27: TCONF: syscall(251) __NR_ioprio_set not supported on your arch
 syscalls/kcmp01	CONF	kcmp.h:36: TCONF: syscall(312) __NR_kcmp not supported on your arch
-syscalls/kcmp02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/kcmp02	CONF	kcmp.h:36: TCONF: syscall(312) __NR_kcmp not supported on your arch
 syscalls/kcmp03	FAIL	kcmp03.c:71: TFAIL: clone() Failed: ENOSYS (38)
 syscalls/keyctl01	CONF	keyctl.h:52: TCONF: syscall(250) __NR_keyctl not supported on your arch
 syscalls/keyctl02	BROK	keyctl02.c:138: TBROK: Failed to open FILE '/proc/sys/kernel/keys/root_maxkeys' for reading: ENOENT (2)
@@ -2269,7 +2269,7 @@ syscalls/keyctl28	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel
 syscalls/keyctl29	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/keyctl30	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/kill02	PASS
-syscalls/kill03	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/kill03	PASS
 syscalls/kill05	BROK	kill05.c:89: TBROK: shmget(1627390008, 4096, 3b6) failed: ENOSYS (38)
 syscalls/kill06	PASS
 syscalls/kill08	PASS
@@ -2600,7 +2600,7 @@ syscalls/ppoll01	PASS
 syscalls/prctl01	PASS
 syscalls/prctl02	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/prctl03	CONF	prctl03.c:69: TCONF: prctl() doesn't support PR_SET_CHILD_SUBREAPER
-syscalls/prctl05	BROK	prctl05.c:67: TBROK: Failed to open FILE '/proc/self/task/3/comm' for reading: ENOENT (2)
+syscalls/prctl05	PASS
 syscalls/prctl06	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/prctl07	CONF	prctl07.c:166: TCONF: kernel doesn't support PR_CAP_AMBIENT
 syscalls/prctl08	FAIL	prctl08.c:69: TFAIL: Min prctl(PR_GET_TIMERSLACK) expected 1 got 10000000
@@ -2746,23 +2746,23 @@ syscalls/sched_get_priority_min01	FAIL	sched_get_priority_min01.c:40: TFAIL: SCH
 syscalls/sched_get_priority_min02	PASS
 syscalls/sched_getaffinity01	BROK	tst_test.c:1973: TBROK: Test killed by SIGSEGV!
 syscalls/sched_getattr01	BROK	sched_getattr01.c:50: TBROK: sched_setattr(0, {size=48, policy=6}, 0) failed: EINVAL (22)
-syscalls/sched_getattr02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_getattr02	PASS
 syscalls/sched_getparam01	PASS
-syscalls/sched_getparam03	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_getparam03	FAIL	sched_getparam03.c:42: TFAIL: sched_getparam() with invalid address for param expected EINVAL: EFAULT (14)
 syscalls/sched_getscheduler01	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
-syscalls/sched_getscheduler02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_getscheduler02	PASS
 syscalls/sched_rr_get_interval01	CONF	tst_sched.h:33: TCONF: syscall(144) __NR_sched_setscheduler not supported on your arch
 syscalls/sched_rr_get_interval02	CONF	tst_sched.h:33: TCONF: syscall(144) __NR_sched_setscheduler not supported on your arch
 syscalls/sched_rr_get_interval03	CONF	tst_sched.h:33: TCONF: syscall(144) __NR_sched_setscheduler not supported on your arch
-syscalls/sched_setaffinity01	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_setaffinity01	CONF	sched_setaffinity01.c:69: TCONF: syscall(203) __NR_sched_setaffinity not supported on your arch
 syscalls/sched_setattr01	FAIL	sched_setattr01.c:54: TFAIL: sched_setattr() with valid parameters failed: EINVAL (22)
-syscalls/sched_setattr02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_setattr02	PASS
 syscalls/sched_setparam01	CONF	tst_sched.h:43: TCONF: sched_setparam not supported
 syscalls/sched_setparam02	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
 syscalls/sched_setparam03	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
-syscalls/sched_setparam04	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_setparam04	CONF	tst_sched.h:43: TCONF: sched_setparam not supported
 syscalls/sched_setparam05	CONF	tst_sched.h:43: TCONF: sched_setparam not supported
-syscalls/sched_setscheduler01	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/sched_setscheduler01	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
 syscalls/sched_setscheduler02	CONF	tst_sched.h:53: TCONF: sched_setscheduler not supported
 syscalls/sched_setscheduler03	BROK	sched_setscheduler03.c:78: TBROK: setrlimit(13,0x..) failed: EPERM (1)
 syscalls/sched_setscheduler04	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
@@ -2862,7 +2862,7 @@ syscalls/setitimer02	PASS
 syscalls/setns01	CONF	setns01.c:149: TCONF: syscall(308) __NR_setns not supported on your arch
 syscalls/setns02	CONF	setns02.c:154: TCONF: syscall(308) __NR_setns not supported on your arch
 syscalls/setpgid01	PASS
-syscalls/setpgid02	BROK	setpgid02.c:45: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/setpgid02	FAIL	setpgid02.c:52: TFAIL: setpgid(2, 3) expected ESRCH: EPERM (1)
 syscalls/setpgid03	BROK	setpgid03.c:41: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/setpgrp01	PASS
 syscalls/setpgrp02	PASS
@@ -2964,7 +2964,7 @@ syscalls/sigaction02	PASS
 syscalls/sigaltstack01	PASS
 syscalls/sigaltstack02	PASS
 syscalls/sighold02	BROK	sighold02.c:97: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/signal01	BROK	signal01.c:63: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
+syscalls/signal01	PASS
 syscalls/signal02	PASS
 syscalls/signal03	PASS
 syscalls/signal04	PASS
@@ -3097,7 +3097,7 @@ syscalls/timerfd_settime02	BROK	tst_taint.c:43: TBROK: Failed to open FILE '/pro
 syscalls/times01	PASS
 syscalls/times03	FAIL	times03.c:116: TFAIL: buf2.tms_stime = 0
 syscalls/tkill01	PASS
-syscalls/tkill02	BROK	tst_pid.c:46: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
+syscalls/tkill02	FAIL	tkill02.c:43: TFAIL: tst_syscall(__NR_tkill) expecting EINVAL expected EINVAL: ESRCH (3)
 syscalls/truncate02	PASS
 syscalls/truncate02_64	PASS
 syscalls/truncate03	BROK	truncate03.c:86: TBROK: seteuid(65534) failed: EPERM (1)
@@ -3151,9 +3151,9 @@ syscalls/vmsplice03	BROK	vmsplice03.c:34: TBROK: vmsplice() failed: ENOSYS (38)
 syscalls/vmsplice04	BROK	vmsplice04.c:82: TBROK: Initial vmsplice() to fill pipe failed: ENOSYS (38)
 syscalls/wait01	PASS
 syscalls/wait02	PASS
-syscalls/wait401	BROK	wait401.c:28: TBROK: Failed to open FILE '/proc/3/stat' for reading: ENOENT (2)
-syscalls/wait402	BROK	wait402.c:28: TBROK: Failed to open FILE '/proc/sys/kernel/pid_max' for reading: ENOENT (2)
-syscalls/wait403	BROK	tst_taint.c:43: TBROK: Failed to open FILE '/proc/sys/kernel/tainted' for reading: ENOENT (2)
+syscalls/wait401	PASS
+syscalls/wait402	PASS
+syscalls/wait403	FAIL	wait403.c:29: TFAIL: wait4 fails with ESRCH expected ESRCH: ECHILD (10)
 syscalls/waitid01	PASS
 syscalls/waitid02	PASS
 syscalls/waitid03	PASS
