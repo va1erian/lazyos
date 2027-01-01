@@ -3113,7 +3113,7 @@ syscalls/uname01	FAIL	uname01.c:27: TFAIL: sysname is not Linux
 syscalls/uname02	FAIL	uname02.c:19: TFAIL: uname(bad_addr) succeeded
 syscalls/uname04	BROK	uname04.c:72: TBROK: persona(131072) failed: ENOSYS (38)
 syscalls/unlink05	BROK	unlink05.c:29: TBROK: mkfifo(tfifo_3, 0777) failed: ENOSYS (38)
-syscalls/unlink07	FAIL	unlink07.c:44: TFAIL: path is empty string expected ENOENT: EISDIR (21)
+syscalls/unlink07	PASS
 syscalls/unlink08	PASS
 syscalls/unlink09	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/unlink10	BROK	tst_device.c:450: TBROK: Failed to acquire device
