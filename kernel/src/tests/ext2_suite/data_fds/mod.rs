@@ -30,6 +30,7 @@ mod sizing;
 mod soak;
 mod statx;
 mod stdio_reuse;
+pub(in crate::tests) mod symlinks;
 mod times;
 mod vectored;
 

@@ -40,6 +40,7 @@ mod epoll;
 mod errno;
 mod etcfs;
 mod etcmap;
+mod exepath;
 mod extra;
 mod fd;
 mod filerw;

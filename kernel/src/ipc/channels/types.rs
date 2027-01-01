@@ -322,6 +322,9 @@ pub(super) struct Endpoint {
     /// a device interrupt channel (`kernel_post::create_irq_channel`). Nothing
     /// may be sent into it.
     pub(super) kernel_held: bool,
+    /// What answers a call into this side, when the kernel itself serves it
+    /// (`served`; the side is then `kernel_held` too).
+    pub(super) serve: Option<super::Serve>,
     pub(super) inbox: VecDeque<Queued>,
     pub(super) queued_bytes: usize,
     /// Task slots parked in `recv` on this side (issue #338): a delivery or

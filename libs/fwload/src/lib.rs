@@ -13,7 +13,8 @@
 //!   has `ath11k/WCN6855/hw2.0/amss.bin`), each segment 1..=[`MAX_SEGMENT`]
 //!   bytes of `[A-Za-z0-9._-]` not starting with `.`: no `..`, no absolute
 //!   path, no empty segment, no backslash, so the composed path never leaves
-//!   the tree (the tree is the image build's, and holds no symbolic links);
+//!   the tree (the tree is the image build's, and a symbolic link in it is
+//!   refused);
 //! * the size is capped ([`DEFAULT_MAX_BYTES`] unless the driver asks for
 //!   less) and checked before anything is allocated, so a damaged volume
 //!   cannot make a driver allocate the disk;

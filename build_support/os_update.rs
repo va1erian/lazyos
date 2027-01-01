@@ -12,11 +12,12 @@
 //! an older build already left that way.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use ext2fs::{AttrChange, Ext2, Ext2Error, FileKind};
 
 use super::{volume_error, OsFile};
-use crate::os_layout::MANIFEST_PATH;
+use crate::os_layout::{DirSpec, MANIFEST_PATH};
 use crate::os_manifest::Manifest;
 
 /// The trees only the image build writes: a session cannot write `/system`
@@ -55,6 +56,7 @@ pub(super) fn with_new(old: &Manifest, new: &Manifest) -> Manifest {
 /// a valid build that placed nothing).
 pub(super) fn write_manifest(volume: &Ext2, manifest: &Manifest, stamp: i64) -> Result<(), String> {
     let next = format!("{MANIFEST_PATH}.new");
+    clear_links(volume, &next)?;
     volume
         .write_file(&next, manifest.to_text().as_bytes(), 0o644, 0, 0, stamp)
         .map_err(|e| volume_error("write the manifest", e))?;
@@ -153,8 +155,8 @@ fn sweep(
                     let _ = volume.rmdir(&path);
                 }
             }
-            FileKind::File if keep.contains(&path) => {}
-            FileKind::File => {
+            FileKind::File | FileKind::Symlink if keep.contains(&path) => {}
+            FileKind::File | FileKind::Symlink => {
                 let size = volume.lookup(&path).map_or(0, |meta| meta.size);
                 match volume.unlink(&path) {
                     Ok(()) => {
@@ -168,6 +170,51 @@ fn sweep(
         }
     }
     Ok(())
+}
+
+/// The first part of `path` that is a symbolic link on the volume.
+pub(super) fn first_link(volume: &Ext2, path: &str) -> Option<String> {
+    let ends = path.match_indices('/').map(|(at, _)| at).skip(1);
+    ends.chain([path.len()])
+        .map(|end| &path[..end])
+        .take_while(|part| volume.lookup(part).is_ok())
+        .find(|part| {
+            volume
+                .lookup(part)
+                .is_ok_and(|meta| meta.kind == FileKind::Symlink)
+        })
+        .map(String::from)
+}
+
+/// Remove the symbolic links somebody put at `path`, which the build owns, or
+/// at a directory above it. Only the link goes; what it led to stays.
+pub(super) fn clear_links(volume: &Ext2, path: &str) -> Result<(), String> {
+    while let Some(link) = first_link(volume, path) {
+        volume
+            .unlink(&link)
+            .map_err(|e| volume_error(&format!("remove the link {link}"), e))?;
+    }
+    Ok(())
+}
+
+/// The directories of the table the build makes and sets the mode of: no seed,
+/// and none that is [`is_moved_state`].
+pub(super) fn dirs_to_make<'a>(
+    volume: &'a Ext2,
+    dirs: &'a [DirSpec],
+) -> impl Iterator<Item = &'a DirSpec> {
+    dirs.iter()
+        .filter(|dir| !dir.seed && !is_moved_state(volume, &dir.path))
+}
+
+/// Whether an administrator put a link at `path`, a directory the build only
+/// provides for the running system (`/logs` moved elsewhere): it is theirs and
+/// stays. The build puts its own files in all of `/system` and in its docs.
+fn is_moved_state(volume: &Ext2, path: &str) -> bool {
+    let docs = fhs::docs::OS_DOCS;
+    let below = |root: &str| Path::new(path).starts_with(root);
+    let owned = below(fhs::SYSTEM) || below(docs) || Path::new(docs).starts_with(path);
+    !owned && first_link(volume, path).is_some()
 }
 
 /// Every path an update may leave alone: both manifests' files and every file

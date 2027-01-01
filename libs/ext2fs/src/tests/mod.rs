@@ -34,6 +34,7 @@ mod repair_crash;
 mod review_fixes;
 mod seeded;
 mod soak;
+mod symlink;
 mod trickle;
 mod workload;
 

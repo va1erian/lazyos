@@ -248,6 +248,11 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
         LOW,
         "Receive the requests to open again or to quit",
     ),
+    (
+        "os.lazy.vfs.v1",
+        LOW,
+        "Look up and make shortcuts between files, only where it may already use files",
+    ),
 ];
 
 /// What `develop = true` lets an app do (issue #529).

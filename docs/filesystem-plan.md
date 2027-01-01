@@ -142,7 +142,7 @@ and passes `python tools/test/run.py --accel none` (see `AGENTS.md`).
 
 ## 4. Next iteration
 
-Ext2 symlinks, quotas on `/home` and `/logs`, a boot-time consistency check, and AHCI/NVMe for real hardware.
+Quotas on `/home` and `/logs`, a boot-time consistency check, and AHCI/NVMe for real hardware.
 
 **Block cache: done** ([`architecture/block-cache.md`](architecture/block-cache.md)).
 A write-back cache inside `libs/ext2fs`, used by every kernel ext2 mount and

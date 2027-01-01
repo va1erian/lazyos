@@ -406,7 +406,8 @@ pub fn write_volume(
     if let Some(old) = old {
         os_update::write_manifest(volume, &os_update::with_new(old, &manifest), stamp)?;
     }
-    for dir in dirs.iter().filter(|dir| !dir.seed) {
+    for dir in os_update::dirs_to_make(volume, dirs) {
+        os_update::clear_links(volume, &dir.path)?;
         volume
             .mkdir_p(&dir.path, dir.mode, dir.uid, dir.gid)
             .map_err(|e| volume_error(&format!("mkdir {}", dir.path), e))?;
@@ -428,9 +429,15 @@ pub fn write_volume(
     let seeding = os_state::seeding_accounts(volume);
     os_state::seed_dirs(volume, dirs, seeding)?;
     for file in files {
-        // A seed the system already has is the system's now.
-        if file.placement.seed && volume.lookup(&file.path).is_ok() {
-            continue;
+        // A seed the system already has, or put a link in place of, is its own.
+        if file.placement.seed {
+            if volume.lookup(&file.path).is_ok()
+                || os_update::first_link(volume, &file.path).is_some()
+            {
+                continue;
+            }
+        } else {
+            os_update::clear_links(volume, &file.path)?;
         }
         let parent = file.path.rsplit_once('/').map_or("/", |(parent, _)| parent);
         volume

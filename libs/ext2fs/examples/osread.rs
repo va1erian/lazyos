@@ -12,7 +12,7 @@
 //! ```
 //!
 //! `tree` prints one line per node below `PATH`, sorted by name:
-//! `<d|f> <mode> <uid> <gid> <size> <mtime> <fnv1a64 of the content> <path>`
+//! `<d|f|l> <mode> <uid> <gid> <size> <mtime> <fnv1a64 of the content or link target> <path>`
 //! (the hash and mtime are `-` for a directory). `tools/accounts/` diffs two
 //! of them to prove an attack changed nothing outside the user's own files.
 //!
@@ -148,6 +148,16 @@ fn tree(volume: &Ext2, path: &str, out: &mut dyn Write) -> Result<(), String> {
             .map_err(|error| format!("{full}: {error:?}"))?;
         let (kind, hash, mtime) = match meta.kind {
             ext2fs::FileKind::Dir => ('d', String::from("-"), String::from("-")),
+            ext2fs::FileKind::Symlink => {
+                let target = volume
+                    .read_link(&full)
+                    .map_err(|error| format!("{full}: {error:?}"))?;
+                (
+                    'l',
+                    format!("{:016x}", fnv1a(target.as_bytes())),
+                    meta.times.mtime.to_string(),
+                )
+            }
             ext2fs::FileKind::File => {
                 let data = volume
                     .read_file(&full)

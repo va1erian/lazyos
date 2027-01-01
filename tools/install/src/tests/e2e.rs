@@ -266,6 +266,13 @@ fn keeps_an_existing_home_and_copies_one() {
         v.mkdir_p("/user/docs", 0o700, 1000, 1000).unwrap();
         v.write_file("/user/docs/a.txt", b"from the stick", 0o644, 1000, 1000, 0)
             .unwrap();
+        // A link is copied as a link, and never read through: this one leads
+        // out of the home.
+        let owner = ext2fs::Owner {
+            uid: 1000,
+            gid: 1000,
+        };
+        v.symlink("/user/link", "../../etc/passwd", owner).unwrap();
         v.flush().unwrap();
     }
     let into = found.home_extent.clone();
@@ -276,9 +283,39 @@ fn keeps_an_existing_home_and_copies_one() {
         home.read_file("/user/docs/a.txt").unwrap(),
         b"from the stick"
     );
+    assert_eq!(home.read_link("/user/link").unwrap(), "../../etc/passwd");
+    assert_eq!(home.lookup("/user/link").unwrap().uid, 1000);
     assert_eq!(home.lookup("/admin").unwrap().uid, 1001);
     assert!(
         home.lookup("/user/kept.txt").is_err(),
         "the old home was not reformatted"
     );
+}
+
+/// A stick whose state directory was moved behind a link is refused before
+/// anything is formatted; a user's own link is only left out.
+#[test]
+fn a_stick_with_a_moved_state_directory_is_refused() {
+    let rig = fixture::rig("moved", &fixture::files(&[]), &fixture::kernel(1, 4096));
+    let path = rig.dir.join("moved.img");
+    std::fs::write(&path, vec![0u8; 64 << 20]).unwrap();
+    let extent = Extent {
+        path,
+        start_lba: 0,
+        sectors: (64 << 20) / 512,
+    };
+    let accounts = crate::os_layout::parse_passwd(fixture::PASSWD);
+    let table = crate::os_layout::dirs(&accounts);
+    populate::install_system(&extent, [0x55; 16], &table, &fixture::files(&[])).unwrap();
+    let source = std::sync::Arc::new(os_image::open_cached(extent.io(true).unwrap()).unwrap());
+    let root = ext2fs::Owner::ROOT;
+    source.symlink("/mine", "/system", root).unwrap();
+    populate::tree(&source).unwrap();
+    source.mkdir("/big", 0o700, root).unwrap();
+    source.rename("/logs", "/big/logs").unwrap();
+    source.symlink("/logs", "/big/logs", root).unwrap();
+    let Err(refused) = populate::tree(&source) else {
+        panic!("a moved /logs was accepted")
+    };
+    assert!(refused.starts_with("/logs on the stick"), "{refused}");
 }

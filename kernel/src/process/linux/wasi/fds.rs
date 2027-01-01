@@ -14,6 +14,7 @@ use wasiabi::{errno, fdflags, filetype, rights, whence, RIGHTS_ALL};
 const S_IFMT: u32 = 0o170000;
 const S_IFDIR: u32 = 0o040000;
 const S_IFREG: u32 = 0o100000;
+const S_IFLNK: u32 = 0o120000;
 const S_IFCHR: u32 = 0o020000;
 const S_IFSOCK: u32 = 0o140000;
 /// Linux's `O_APPEND` and `O_NONBLOCK`, as `F_GETFL` reports them.
@@ -26,6 +27,7 @@ pub(super) fn filetype_of(mode: u32) -> u8 {
     match mode & S_IFMT {
         S_IFDIR => filetype::DIRECTORY,
         S_IFREG => filetype::REGULAR_FILE,
+        S_IFLNK => filetype::SYMBOLIC_LINK,
         S_IFCHR => filetype::CHARACTER_DEVICE,
         S_IFSOCK => filetype::SOCKET_STREAM,
         _ => filetype::UNKNOWN,

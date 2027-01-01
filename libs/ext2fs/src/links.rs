@@ -1,4 +1,5 @@
-//! Creating and removing names: `create`, `mkdir` and `unlink`.
+//! Creating and removing names: `create`, `mkdir`, `link` and `unlink`
+//! (`symlink.rs` makes symbolic links).
 
 use super::*;
 
@@ -30,10 +31,10 @@ impl Ext2 {
             let _ = self.free_inode(ino, false);
             return Err(error);
         }
-        match self.add_entry(parent_ino, &mut parent, name, ino, FT_REGULAR) {
+        match self.commit_entry(parent_ino, &mut parent, name, ino, FT_REGULAR) {
             Ok(()) => self.meta_of(ino),
             Err(error) => {
-                // Roll the fresh inode back; the parent was not written.
+                // Roll the fresh inode back; no name reached the disk.
                 self.abandon_inode(ino, &inode, false);
                 Err(error)
             }
@@ -46,7 +47,7 @@ impl Ext2 {
     /// freed, as `unlink` leaves one, so no commit puts a live-looking inode
     /// in a free slot for the next owner of the number to find
     /// (`cache/fresh.rs` relies on a free slot never holding a link count).
-    fn abandon_inode(&self, ino: u32, inode: &[u8; INODE_CORE_SIZE], is_dir: bool) {
+    pub(super) fn abandon_inode(&self, ino: u32, inode: &[u8; INODE_CORE_SIZE], is_dir: bool) {
         let mut dead = [0u8; INODE_CORE_SIZE];
         put32(&mut dead, INO_GENERATION, le32(inode, INO_GENERATION));
         put32(&mut dead, INO_DTIME, self.now());
@@ -134,7 +135,7 @@ impl Ext2 {
             self.abandon_inode(ino, &inode, true);
             return Err(error);
         }
-        match self.add_entry(parent_ino, &mut parent, name, ino, FT_DIRECTORY) {
+        match self.commit_entry(parent_ino, &mut parent, name, ino, FT_DIRECTORY) {
             Ok(()) => self.meta_of(ino),
             Err(error) => {
                 put16(&mut parent, INO_LINKS, parent_before);
@@ -146,7 +147,7 @@ impl Ext2 {
         }
     }
 
-    /// Give the regular file at `existing` a second name, `new_path`.
+    /// Give the regular file or symbolic link at `existing` a second name, `new_path`.
     ///
     /// Ordered for crash safety: the inode's link count rises first and is on
     /// the disk (a [`barrier`](Ext2::barrier) when cached) before the entry
@@ -163,7 +164,8 @@ impl Ext2 {
         let _scope = self.op_scope();
         let ino = self.resolve(existing)?;
         let mut inode = self.read_inode(ino)?;
-        if kind_from_mode(le16(&inode, INO_MODE)) != Some(FileKind::File) {
+        let kind = kind_from_mode(le16(&inode, INO_MODE)).ok_or(Ext2Error::NotSupported)?;
+        if kind == FileKind::Dir {
             return Err(Ext2Error::IsDir);
         }
         let (parent_path, name) = split_parent(new_path)?;
@@ -190,8 +192,8 @@ impl Ext2 {
         } else {
             self.barrier()
         };
-        let added =
-            ordered.and_then(|()| self.add_entry(parent_ino, &mut parent, name, ino, FT_REGULAR));
+        let added = ordered
+            .and_then(|()| self.commit_entry(parent_ino, &mut parent, name, ino, entry_type(kind)));
         if let Err(error) = added {
             put16(&mut inode, INO_LINKS, links);
             let _ = self.write_inode(ino, &inode);
@@ -200,7 +202,8 @@ impl Ext2 {
         Ok(())
     }
 
-    /// Remove the file at `path` (its blocks and inode go with the last link).
+    /// Remove the file or symbolic link at `path` (its blocks and inode go
+    /// with the last name). A link is removed itself, never what it names.
     pub fn unlink(&self, path: &str) -> Result<(), Ext2Error> {
         self.unlink_inner(path, false)
     }
@@ -224,8 +227,9 @@ impl Ext2 {
         }
         let (child_ino, _) = self.find_entry(parent_ino, name)?;
         let mut child = self.read_inode(child_ino)?;
-        if kind_from_mode(le16(&child, INO_MODE)) != Some(FileKind::File) {
-            return Err(Ext2Error::IsDir);
+        match kind_from_mode(le16(&child, INO_MODE)) {
+            Some(FileKind::File | FileKind::Symlink) => {}
+            Some(FileKind::Dir) | None => return Err(Ext2Error::IsDir),
         }
         if parked && le16(&child, INO_LINKS) <= 1 {
             // A parked orphan is deleted inode-first so a stop can be resumed.

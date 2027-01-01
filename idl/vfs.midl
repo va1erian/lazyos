@@ -1,0 +1,72 @@
+service "os.lazy.vfs" implements os.lazy.vfs.v1;
+
+/// Files by path, for what the native file calls do not cover
+/// (`docs/architecture/kernel-services.md`). The kernel itself serves this
+/// interface: it answers a call at once, as the task that made it, with that
+/// task's user, groups and label. No service stands in between, so none can be
+/// talked into using its own rights, and a call here may do exactly what the
+/// same Linux call may do from the same task. A handle to the service is
+/// therefore worth nothing by itself: whoever uses it acts as themselves.
+///
+/// Every path is absolute and at most 4095 bytes, with no NUL. A symbolic link
+/// in a directory leading to the last name is followed, under the rules of
+/// `docs/architecture/symlinks.md`; what happens to a link in the last place is
+/// said by each method. Names that are in no filesystem (`/proc`, `/dev` and
+/// the program aliases in `/bin`) are not found here.
+///
+/// Refusals are the standard error field with a Linux errno: `ENOENT`,
+/// `EACCES`, `EPERM`, `ELOOP` (over 40 links), `ENAMETOOLONG`, `EINVAL` for a
+/// path that is not absolute, `EAGAIN` for a disk driver that calls while a
+/// filesystem waits for a disk.
+interface os.lazy.vfs.v1 {
+    default deadline=30s;
+
+    /// What a name is.
+    enum NodeKind { File, Directory, Symlink }
+
+    /// What a name refers to.
+    struct NodeInfo {
+        // A `NodeKind` ordinal.
+        kind: U32 = 1,
+        // Size in bytes; for a link, the length of its target.
+        size: U64 = 2,
+        // Permission bits, `0o7777` at most.
+        mode: U32 = 3,
+        // The owner.
+        uid: U32 = 4,
+        // The owning group.
+        gid: U32 = 5,
+        // How many names the node has.
+        links: U32 = 6,
+        // Last modified, in UTC seconds; 0 where the filesystem keeps none.
+        modified_unix: U64 = 7,
+        // The node's number, unique within its filesystem.
+        ino: U64 = 8
+    }
+
+    /// Make a symbolic link at `path` holding `target`, which is stored as
+    /// given (1 to 4095 bytes) and need not name anything. `EEXIST` for a name
+    /// in use; `EPERM` on a filesystem without links and for a task with a
+    /// confined label.
+    method Symlink(target: String = 1, path: String = 2) -> () deadline=30s;
+
+    /// The target of the symbolic link at `path`, as stored. `EINVAL` for a
+    /// name that is not a link.
+    method ReadLink(path: String = 1) -> (target: String = 1) deadline=30s retry=safe;
+
+    /// What `path` is. A link in the last place is reported itself, unless
+    /// `follow` asks for what it leads to.
+    method Stat(path: String = 1, follow: Bool = 2) -> (info: NodeInfo = 1) deadline=30s retry=safe;
+
+    /// The path `path` leads to, with every link followed: the name to give a
+    /// native file call, which follows none. `ENOENT` when nothing is there.
+    /// Somebody may change a link afterwards; a native call then fails with
+    /// `ELOOP` instead of going elsewhere. Native file calls take at most 1024
+    /// bytes of path, so a longer answer is of no use to them.
+    method RealPath(path: String = 1) -> (real: String = 1) deadline=30s retry=safe;
+
+    /// Change the owner and the group of `path`, of a link itself. An absent
+    /// one is left alone. The rules are `lchown`'s: only root changes an
+    /// owner, and an owner gives a file only to its own group.
+    method SetOwner(path: String = 1, uid: Option<U32> = 2, gid: Option<U32> = 3) -> () deadline=30s;
+}

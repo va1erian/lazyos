@@ -15,7 +15,7 @@
 
 use ext2fs::{AttrChange, Ext2, Ext2Error, FileKind};
 
-use super::volume_error;
+use super::{os_update, volume_error};
 use crate::os_layout::DirSpec;
 
 /// Move a database kept in `/conf/accounts` to [`fhs::state::ACCOUNTS_DB`]
@@ -49,6 +49,8 @@ pub(super) fn private_conf_files(volume: &Ext2) -> Result<(), String> {
     let entries = match volume.readdir(dir) {
         Ok(entries) => entries,
         Err(Ext2Error::NotFound) => return Ok(()),
+        // An administrator moved it: theirs.
+        Err(Ext2Error::NotDir) if os_update::first_link(volume, dir).is_some() => return Ok(()),
         Err(error) => return Err(volume_error(&format!("list {dir}"), error)),
     };
     for entry in entries {
@@ -75,9 +77,11 @@ pub(super) fn private_conf_files(volume: &Ext2) -> Result<(), String> {
 }
 
 /// Whether this write seeds the account database: the volume has none yet.
-/// Asked after [`move_legacy_accounts`], so a moved database counts.
+/// Asked after [`move_legacy_accounts`], so a moved database counts, and so
+/// does one behind a link, which cannot be looked at.
 pub(super) fn seeding_accounts(volume: &Ext2) -> bool {
     volume.lookup(fhs::state::ACCOUNTS_DB).is_err()
+        && os_update::first_link(volume, fhs::state::ACCOUNTS_DB).is_none()
 }
 
 /// Create the seed directories of `dirs` that do not exist, when `seeding`;
@@ -87,7 +91,7 @@ pub(super) fn seed_dirs(volume: &Ext2, dirs: &[DirSpec], seeding: bool) -> Resul
         return Ok(());
     }
     for dir in dirs.iter().filter(|dir| dir.seed) {
-        if volume.lookup(&dir.path).is_ok() {
+        if volume.lookup(&dir.path).is_ok() || os_update::first_link(volume, &dir.path).is_some() {
             continue;
         }
         volume

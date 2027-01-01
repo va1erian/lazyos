@@ -15,7 +15,7 @@ use alloc::string::String;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use super::table::Table;
-use super::{check_access, FileKind, FsError, Id, Meta, Path, Vfs, EXECUTE};
+use super::{check_access, check_final, FsError, Id, Meta, Path, Vfs, EXECUTE};
 
 /// Walks answered from the caches alone (the suite proves the path is taken).
 #[cfg(lazyos_tests)]
@@ -34,12 +34,12 @@ impl Vfs {
         let depth = path.parts.len();
         for end in 0..=depth {
             let meta = table.peek(&path.parts[..end])?;
-            let judged = if end < depth && meta.kind != FileKind::Dir {
-                Err(FsError::NotDir)
-            } else if end < depth {
-                check_access(&meta, id, EXECUTE)
+            let judged = if end < depth {
+                meta.kind
+                    .need_dir()
+                    .and_then(|()| check_access(&meta, id, EXECUTE))
             } else {
-                check_access(&meta, id, mask)
+                check_final(&meta, id, mask)
             };
             if let Err(error) = judged {
                 table.count_hits(end as u64 + 1);
@@ -77,7 +77,7 @@ impl Table {
 
     /// The cached metadata of the path made of `parts`, counting nothing
     /// (an entry whose lifetime is over goes, as in [`Table::cached`]).
-    fn peek(&mut self, parts: &[String]) -> Option<Meta> {
+    pub(super) fn peek(&mut self, parts: &[String]) -> Option<Meta> {
         let mount = self.resolve_parts(parts)?;
         let rel = parts[self.mounts[mount].point.len()..].join("/");
         let key = (self.cache_key(mount), rel);

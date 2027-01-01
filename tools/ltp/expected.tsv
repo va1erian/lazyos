@@ -1696,7 +1696,7 @@ syscalls/chmod03	BROK	chmod03.c:63: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/chmod05	BROK	chmod05.c:84: TBROK: setgroups(1, 0x..) failed: EINVAL (22)
 syscalls/chmod06	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/chmod07	PASS
-syscalls/chmod08	BROK	chmod08.c:25: TBROK: symlink(myobject,my_symlink0) failed: EPERM (1)
+syscalls/chmod08	PASS
 syscalls/chmod09	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/chown01	PASS
 syscalls/chown01_16	CONF	compat_tst_16.h:153: TCONF: 16-bit version of chown() is not supported on your platform
@@ -1710,7 +1710,7 @@ syscalls/chown05	PASS
 syscalls/chown05_16	CONF	compat_tst_16.h:153: TCONF: 16-bit version of chown() is not supported on your platform
 syscalls/chroot01	BROK	chroot01.c:30: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/chroot02	FAIL	chroot02.c:28: TFAIL: chroot(/tmp/ltp/LTP_chr..) failed: ENOSYS (38)
-syscalls/chroot03	BROK	chroot03.c:63: TBROK: symlink(sym_dir1/,sym_dir2) failed: EPERM (1)
+syscalls/chroot03	FAIL	chroot03.c:52: TFAIL: chroot(longer than VFS_MAXNAMELEN) expected ENAMETOOLONG: ENOSYS (38)
 syscalls/chroot04	BROK	chroot04.c:35: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/clock_adjtime01	CONF	clock_adjtime.h:123: TCONF: syscall(305) __NR_clock_adjtime not supported on your arch
 syscalls/clock_adjtime02	CONF	clock_adjtime.h:123: TCONF: syscall(305) __NR_clock_adjtime not supported on your arch
@@ -1845,7 +1845,7 @@ syscalls/exit02	PASS
 syscalls/exit_group01	PASS
 syscalls/faccessat01	PASS
 syscalls/faccessat02	PASS
-syscalls/faccessat201	BROK	faccessat201.c:62: TBROK: symlink(/tmp/ltp/LTP_fac../faccessat2dir/faccessat2file,faccessat2symlink) failed: EPERM (1)
+syscalls/faccessat201	PASS
 syscalls/faccessat202	BROK	faccessat202.c:63: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/fallocate01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fallocate02	PASS
@@ -1856,7 +1856,7 @@ syscalls/fallocate06	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fanotify01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fanotify02	CONF	fanotify02.c:182: TCONF: fanotify is not configured in this kernel
 syscalls/fanotify03	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/fanotify04	BROK	fanotify04.c:201: TBROK: symlink(fname_3,symlink_3) failed: EPERM (1)
+syscalls/fanotify04	CONF	fanotify04.c:206: TCONF: fanotify is not configured in this kernel
 syscalls/fanotify05	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fanotify06	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fanotify07	CONF	fanotify.h:141: TCONF: fanotify is not configured in this kernel
@@ -2076,7 +2076,7 @@ syscalls/getcpu01	BROK	getcpu01.c:64: TBROK: sched_setaffinity(): ENOSYS (38)
 syscalls/getcpu02	PASS
 syscalls/getcwd01	PASS
 syscalls/getcwd02	PASS
-syscalls/getcwd03	BROK	getcwd03.c:85: TBROK: symlink(getcwd1.3,getcwd2.3) failed: EPERM (1)
+syscalls/getcwd03	PASS
 syscalls/getcwd04	CONF	tst_test.c:1517: TCONF: Test needs at least 2 CPUs online
 syscalls/getdents01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getdents02	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2287,8 +2287,8 @@ syscalls/landlock07	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget no
 syscalls/landlock08	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/landlock09	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/landlock10	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
-syscalls/lchown01	BROK	lchown01.c:57: TBROK: symlink(testfile,slink_file) failed: EPERM (1)
-syscalls/lchown01_16	BROK	lchown01.c:57: TBROK: symlink(testfile,slink_file) failed: EPERM (1)
+syscalls/lchown01	PASS
+syscalls/lchown01_16	PASS
 syscalls/lchown02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/lchown02_16	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/leapsec01	BROK	leapsec01.c:87: TBROK: adjtimex: ENOSYS (38)
@@ -2326,8 +2326,8 @@ syscalls/lsm_get_self_attr03	CONF	tst_security.c:40: TCONF: /sys/kernel/security
 syscalls/lsm_list_modules01	CONF	lsm.h:175: TCONF: syscall(461) __NR_lsm_list_modules not supported on your arch
 syscalls/lsm_list_modules02	CONF	lsm_list_modules02.c:132: TCONF: /sys/kernel/security/lsm file is not present
 syscalls/lsm_set_self_attr01	CONF	tst_security.c:40: TCONF: /sys/kernel/security/lsm file is not present
-syscalls/lstat01	BROK	lstat01.c:57: TBROK: symlink(tst_file,tst_syml) failed: EPERM (1)
-syscalls/lstat01_64	BROK	lstat01.c:57: TBROK: symlink(tst_file,tst_syml) failed: EPERM (1)
+syscalls/lstat01	PASS
+syscalls/lstat01_64	PASS
 syscalls/lstat02	BROK	lstat02.c:88: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/lstat02_64	BROK	lstat02.c:88: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/lstat03	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2518,7 +2518,7 @@ syscalls/open02	BROK	open02.c:40: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/open03	PASS
 syscalls/open04	BROK	open04.c:41: TBROK: Expected EMFILE but got 28
 syscalls/open06	BROK	open06.c:20: TBROK: mkfifo(tmpfile, 0644) failed: ENOSYS (38)
-syscalls/open07	BROK	open07.c:45: TBROK: symlink(testfile,symfile1) failed: EPERM (1)
+syscalls/open07	PASS
 syscalls/open08	FAIL	open08.c:50: TFAIL: O_RDWR expected ENAMETOOLONG: ENOENT (2)
 syscalls/open09	PASS
 syscalls/open10	BROK	open10.c:103: TBROK: setreuid(4294967295, 65534) failed: EPERM (1)
@@ -2526,9 +2526,9 @@ syscalls/open11	BROK	open11.c:297: TBROK: symlink(t_reg,t_symlink_reg) failed: E
 syscalls/open12	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/open13	FAIL	open13.c:76: TFAIL: read() on original FD succeeded
 syscalls/open14	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/open15	BROK	open15.c:37: TBROK: symlink(myfile.txt,myfile_symlink) failed: EPERM (1)
+syscalls/open15	PASS
 syscalls/open_by_handle_at01	FAIL	name_to_handle_at.h:47: TFAIL: name_to_handle_at() should fail with EOVERFLOW: ENOSYS (38)
-syscalls/open_by_handle_at02	BROK	open_by_handle_at02.c:48: TBROK: symlink(test_file,foo_symlink) failed: EPERM (1)
+syscalls/open_by_handle_at02	FAIL	name_to_handle_at.h:47: TFAIL: name_to_handle_at() should fail with EOVERFLOW: ENOSYS (38)
 syscalls/open_tree01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/open_tree02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/openat01	PASS
@@ -2536,7 +2536,7 @@ syscalls/openat02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/openat03	CONF	openat03 1 TCONF : openat03.c:56: O_TMPFILE not supported
 syscalls/openat04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/openat201	CONF	openat2.h:53: TCONF: syscall(437) __NR_openat2 not supported on your arch
-syscalls/openat202	BROK	openat202.c:43: TBROK: symlink(/proc/version,foo_symlink) failed: EPERM (1)
+syscalls/openat202	CONF	openat2.h:53: TCONF: syscall(437) __NR_openat2 not supported on your arch
 syscalls/openat203	CONF	openat2.h:53: TCONF: syscall(437) __NR_openat2 not supported on your arch
 syscalls/pathconf01	PASS
 syscalls/pathconf02	BROK	pathconf02.c:77: TBROK: symlink(test_eloop1,test_eloop2) failed: EPERM (1)
@@ -2682,10 +2682,10 @@ syscalls/readahead01	CONF	readahead01.c:77: TCONF: syscall(187) __NR_readahead n
 syscalls/readahead02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/readdir01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/readdir21	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/readlink01	BROK	readlink01.c:80: TBROK: symlink(test_file,slink_file) failed: EPERM (1)
+syscalls/readlink01	PASS
 syscalls/readlink03	BROK	readlink03.c:91: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/readlinkat01	BROK	readlinkat01.c:70: TBROK: symlink(readlink_file,readlink_symlink) failed: EPERM (1)
-syscalls/readlinkat02	BROK	readlinkat02.c:65: TBROK: symlink(test_file,symlink_file) failed: EPERM (1)
+syscalls/readlinkat02	FAIL	readlinkat02.c:54: TFAIL: readlinkat(3, symlink_file, NULL, 0) succeeded
 syscalls/readv01	PASS
 syscalls/readv02	FAIL	readv02.c:72: TFAIL: readv(4, 0x.., 1) succeeded
 syscalls/realpath01	BROK	realpath01.c:28: TBROK: chroot(cve-2018-1000001) failed: ENOSYS (38)
@@ -3004,14 +3004,14 @@ syscalls/stat01	PASS
 syscalls/stat01_64	PASS
 syscalls/stat02	PASS
 syscalls/stat02_64	PASS
-syscalls/stat03	BROK	stat03.c:69: TBROK: symlink(../test_eloop,test_eloop/test_eloop) failed: EPERM (1)
-syscalls/stat03_64	BROK	stat03.c:69: TBROK: symlink(../test_eloop,test_eloop/test_eloop) failed: EPERM (1)
+syscalls/stat03	PASS
+syscalls/stat03_64	PASS
 syscalls/stat04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/stat04_64	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/statfs01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/statfs01_64	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/statfs02	BROK	statfs02.c:86: TBROK: symlink(statfs_symlink,statfs_symlink_2) failed: EPERM (1)
-syscalls/statfs02_64	BROK	statfs02.c:86: TBROK: symlink(statfs_symlink,statfs_symlink_2) failed: EPERM (1)
+syscalls/statfs02	PASS
+syscalls/statfs02_64	PASS
 syscalls/statfs03	BROK	statfs03.c:29: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/statfs03_64	BROK	statfs03.c:29: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/statmount01	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -3024,9 +3024,9 @@ syscalls/statmount07	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/statmount08	BROK	statmount08.c:49: TBROK: chroot(/tmp/ltp/LTP_sta..) failed: ENOSYS (38)
 syscalls/statmount09	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/statvfs01	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/statvfs02	BROK	statvfs02.c:45: TBROK: symlink(statvfs_symlink,symlink_2) failed: EPERM (1)
+syscalls/statvfs02	PASS
 syscalls/statx01	BROK	statx01.c:208: TBROK: mknod() failed: ENOSYS (38)
-syscalls/statx02	BROK	statx02.c:111: TBROK: symlink(test_temp,test_temp_ln) failed: EPERM (1)
+syscalls/statx02	PASS
 syscalls/statx03	FAIL	statx03.c:84: TFAIL: statx() should fail with ENAMETOOLONG: EBADF (9)
 syscalls/statx04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/statx05	CONF	tst_cmd.c:270: TCONF: Couldn't find 'mkfs.ext4' in $PATH
@@ -3047,10 +3047,10 @@ syscalls/swapon02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/swapon03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/swapon04	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/switch01	CONF	tst_test.c:1429: TCONF: This system does not support running of switch() syscall
-syscalls/symlink02	FAIL	symlink02.c:18: TFAIL: symlink(tfile_3, st_3) failed: EPERM (1)
-syscalls/symlink03	BROK	symlink03 1 TBROK : symlink03.c:294: symlink(tfile_2,sfile_2) failed: errno=EPERM(1): Operation not permitted
-syscalls/symlink04	BROK	symlink04.c:44: TBROK: lstat(slink_file,0x..) failed: ENOENT (2)
-syscalls/symlinkat01	FAIL	symlinkat01 1 TFAIL : symlinkat01.c:199: symlinkat() Failed, errno=1 : Operation not permitted
+syscalls/symlink02	PASS
+syscalls/symlink03	PASS
+syscalls/symlink04	PASS
+syscalls/symlinkat01	PASS
 syscalls/sync01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/sync_file_range01	CONF	sync_file_range01.c:77: TCONF: syscall(277) __NR_sync_file_range not supported on your arch
 syscalls/sync_file_range02	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -3113,7 +3113,7 @@ syscalls/uname01	FAIL	uname01.c:27: TFAIL: sysname is not Linux
 syscalls/uname02	FAIL	uname02.c:19: TFAIL: uname(bad_addr) succeeded
 syscalls/uname04	BROK	uname04.c:72: TBROK: persona(131072) failed: ENOSYS (38)
 syscalls/unlink05	BROK	unlink05.c:29: TBROK: mkfifo(tfifo_3, 0777) failed: ENOSYS (38)
-syscalls/unlink07	FAIL	unlink07.c:44: TFAIL: path is empty string expected ENOENT: EISDIR (21)
+syscalls/unlink07	PASS
 syscalls/unlink08	PASS
 syscalls/unlink09	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/unlink10	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -3138,7 +3138,7 @@ syscalls/utime03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/utime04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/utime05	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/utime06	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/utime07	BROK	utime07.c:27: TBROK: symlink(/tmp/ltp/LTP_uti..,my_symlink0) failed: EPERM (1)
+syscalls/utime07	PASS
 syscalls/utimensat01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/utimes01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/vfork01	BROK	vfork01.c:31: TBROK: getresuid(0x.., 0x.., 0x..) failed: ENOSYS (38)

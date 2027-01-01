@@ -1,4 +1,4 @@
-//! `link`: a further name for a regular file (issue #871).
+//! `link`: a further name for a regular file or a symbolic link (issue #871).
 //!
 //! The rules are Linux's, `fs.protected_hardlinks` included:
 //!
@@ -13,6 +13,9 @@
 //!   read *and* write it (`EPERM` otherwise). Without that a user could pin a
 //!   file another user is about to delete, or plant a name for a privileged
 //!   program's file in a directory they control;
+//! * nobody but its owner and root may link a symbolic link: who owns a link
+//!   decides who follows it (`follow.rs`), and a borrowed one would be
+//!   trusted for its owner's sake in a place of the borrower's choosing;
 //! * a confined label ([`crate::ipc::confine`]) must be allowed to *write*
 //!   the existing name, the most any name of a file can give it: a link never
 //!   reaches through a new path what the rules refuse through the old one.
@@ -30,7 +33,7 @@ use super::{
 };
 
 impl Vfs {
-    /// Give the regular file at `existing` the name `new`, as `id`.
+    /// Give the file or symbolic link at `existing` the name `new`, as `id`.
     pub fn link(&self, id: Id, existing: &str, new: &str) -> Result<(), FsError> {
         let old = Path::parse(existing);
         let new = Path::parse(new);
@@ -80,8 +83,25 @@ impl Vfs {
     }
 }
 
+/// Whether `id` may give `file` a new name, by linking or renaming it, if it
+/// is a symbolic link: only its owner or root. Root and the services follow
+/// root's links, so another user must not choose where one stands. A confined
+/// label may not: it would place a link it cannot make.
+pub(super) fn may_name(id: Id, file: &Meta) -> Result<(), FsError> {
+    if file.kind != FileKind::Symlink {
+        return Ok(());
+    }
+    let own = id.is_root() || id.uid == file.uid;
+    if own && !crate::ipc::confine::confined(id.label) {
+        Ok(())
+    } else {
+        Err(FsError::NotPermitted)
+    }
+}
+
 /// `fs.protected_hardlinks`: whether `id` may make a new name for `file`.
 fn may_link(id: Id, file: &Meta) -> Result<(), FsError> {
+    may_name(id, file)?;
     if id.is_root() || id.uid == file.uid {
         return Ok(());
     }

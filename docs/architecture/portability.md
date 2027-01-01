@@ -2296,7 +2296,9 @@ Left:
    credential, arguments, environment and preopens.
 4. `fd_fdstat_set_rights`, `fd_filestat_set_times`,
    `path_filestat_set_times`, `path_link`, `path_symlink` and the
-   `sock_*` calls answer `NOTSUP`; the CPU-time clocks answer `NOTSUP`.
+   `sock_*` calls answer `NOTSUP` (a symbolic link is reported by
+   `path_filestat_get` and `fd_readdir` and never followed: it could leave the
+   preopened directory); the CPU-time clocks answer `NOTSUP`.
 5. Rights are reported, not enforced: a descriptor's access is its open
    flags, as on Linux. One exception: `path_open` with `TRUNC` and no
    write right is `NOTCAPABLE` (a read-only open would drop the truncate).

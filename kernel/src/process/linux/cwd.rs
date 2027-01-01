@@ -4,10 +4,11 @@
 //! through [`user_path`], which also reads the user string), so what a
 //! relative path means is decided in exactly one place: it is joined onto the
 //! caller's directory ([`task::cwd`], or the directory a descriptor was
-//! opened on), folded lexically (`.` and `..` vanish, `..` clamps at the
-//! root) and handed to the VFS as an absolute path. Nothing below this layer
-//! ever sees a relative one. There are no symlinks, so the lexical fold is
-//! also the real answer.
+//! opened on), its symbolic links are followed and its `.` and `..` folded
+//! (`Vfs::follow`; `..` clamps at the root), and the VFS gets an absolute
+//! path with no link in it. Nothing below this layer ever sees a relative
+//! one, and nothing else follows a link: each caller says with [`Last`] what
+//! a link in the last place means to it (docs/architecture/symlinks.md).
 //!
 //! The directory itself is a string in the task ([`task::set_cwd`]), not a
 //! handle: it is cheap to inherit on `fork`, survives `execve` for free, and
@@ -18,10 +19,9 @@
 //! tracks the inode, a directory re-created under the same name is the cwd
 //! again.)
 
-use alloc::format;
 use alloc::string::String;
 
-use crate::fs::vfs::{self, FileKind, FsError, Path};
+use crate::fs::vfs::{self, FileKind, FsError, Id, Last};
 use crate::task::{self, FdKind};
 use crate::user_ptr::{self, CStrError};
 
@@ -34,9 +34,29 @@ use super::pathops::check_path;
 pub(super) const AT_FDCWD: u64 = (-100i64) as u64;
 
 /// The longest path (NUL included) a resolved name or the cwd may have.
-pub(super) const PATH_MAX: usize = 4096;
+pub(super) const PATH_MAX: usize = vfs::PATH_MAX;
 
-/// Resolve a `(dirfd, path)` pair into an absolute, normalized ABI path.
+/// The `*at` flag that names a link itself, not its target.
+pub(super) const AT_SYMLINK_NOFOLLOW: u64 = 0x100;
+
+/// What a link in the last place means under `*at` `flags`.
+pub(super) fn last_of(flags: u64) -> Last {
+    if flags & AT_SYMLINK_NOFOLLOW != 0 {
+        Last::Keep
+    } else {
+        Last::Follow
+    }
+}
+
+/// A directory descriptor argument as Linux takes it, an `int`: the upper half
+/// of the register is not the program's to set, and compilers leave it zero for
+/// `AT_FDCWD` as often as they extend the sign.
+pub(super) fn dirfd_arg(raw: u64) -> u64 {
+    i64::from(raw as i32) as u64
+}
+
+/// Resolve a `(dirfd, path)` pair into an absolute ABI path with no link in
+/// it, except the last component where `last` keeps one.
 ///
 /// An absolute `path` ignores `dirfd`. A relative one joins onto the working
 /// directory for `AT_FDCWD`, and otherwise onto the directory `dirfd` was
@@ -44,7 +64,12 @@ pub(super) const PATH_MAX: usize = 4096;
 /// path names that directory itself. A result that would not fit in
 /// `PATH_MAX` is `ENAMETOOLONG`: without the bound, repeated relative
 /// `chdir`s could grow the cwd without limit.
-pub(super) fn resolve_at(dirfd: u64, path: &str) -> Result<String, u64> {
+///
+/// Both directories were link-free when they were recorded and are not looked
+/// at again: one whose name became a link since fails (`ELOOP`) rather than
+/// lead elsewhere.
+pub(super) fn resolve_at(dirfd: u64, path: &str, last: Last) -> Result<String, u64> {
+    let dirfd = dirfd_arg(dirfd);
     let base = if path.starts_with('/') {
         String::new()
     } else if dirfd == AT_FDCWD {
@@ -52,11 +77,12 @@ pub(super) fn resolve_at(dirfd: u64, path: &str) -> Result<String, u64> {
     } else {
         dir_path_of_fd(dirfd)?
     };
-    let folded = Path::parse(&format!("{base}/{path}")).to_path_string();
-    if folded.len() >= PATH_MAX {
-        return Err(err(ENAMETOOLONG));
+    let id = Id::current();
+    let real = crate::fs::abi_follow_noting(id, &base, path, last).map_err(fs_err)?;
+    if last != Last::New && real.asks_dir && super::path::is_made_up_file(&real.path) {
+        return Err(err(ENOTDIR));
     }
-    Ok(folded)
+    Ok(real.path)
 }
 
 /// Read the user path at `ptr`: unreadable memory is `-EFAULT`, a path with no
@@ -70,9 +96,14 @@ pub(super) fn read_path(ptr: u64) -> Result<String, u64> {
     }
 }
 
-/// Read a user path and resolve it against `dirfd`.
-pub(super) fn user_path(dirfd: u64, ptr: u64) -> Result<String, u64> {
-    resolve_at(dirfd, &read_path(ptr)?)
+/// Read a user path and resolve it against `dirfd`. The empty path names
+/// nothing (`ENOENT`); a call that knows `AT_EMPTY_PATH` handles it before.
+pub(super) fn user_path(dirfd: u64, ptr: u64, last: Last) -> Result<String, u64> {
+    let path = read_path(ptr)?;
+    if path.is_empty() {
+        return Err(err(ENOENT));
+    }
+    resolve_at(dirfd, &path, last)
 }
 
 /// The directory an open descriptor stands for. `EBADF` when there is no such
@@ -105,7 +136,7 @@ pub(super) fn names_dot(raw: &str) -> bool {
 
 /// `chdir(path)`.
 pub(super) fn sys_chdir(path: u64) -> u64 {
-    match user_path(AT_FDCWD, path) {
+    match user_path(AT_FDCWD, path, Last::Follow) {
         Ok(path) => enter(&path),
         Err(code) => code,
     }
@@ -137,12 +168,12 @@ fn enter(path: &str) -> u64 {
 }
 
 /// Whether the directory `cwd` no longer exists as a directory. Only a
-/// vanished name counts: a lost search bit on an ancestor does not stop a
+/// vanished name counts, or one a link took the place of: a lost search bit on an ancestor does not stop a
 /// process from knowing where it is.
 fn is_removed(cwd: &str) -> bool {
     match resolve(cwd) {
         Ok(Target::Node(meta)) | Ok(Target::Synthetic(meta)) => meta.kind != FileKind::Dir,
-        Err(error) => matches!(error, FsError::NotFound | FsError::NotDir),
+        Err(error) => matches!(error, FsError::NotFound | FsError::NotDir | FsError::Loop),
     }
 }
 

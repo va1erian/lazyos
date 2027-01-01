@@ -29,6 +29,11 @@ pub fn connect(
     client_rights: u32,
     notice: Vec<u8>,
 ) -> Result<u64, Error> {
+    // The kernel's own services take no notice: the connection is another
+    // channel it serves.
+    if let Some(serve) = served::service_of(registered) {
+        return open_served(client, serve, client_rights);
+    }
     let (listen_id, client_side) = split_object_id(registered);
     {
         let channels = CHANNELS.lock();

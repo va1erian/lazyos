@@ -6,7 +6,7 @@
 //! image build. A name in one of the conventional directories is served from
 //! there when no file of that name exists, so the interpreter path a prebuilt
 //! binary carries (`/lib/ld-musl-x86_64.so.1`) and a `dlopen("libfoo.so")`
-//! search both find it without links (the filesystem stores none yet).
+//! search both find it without links on the volume.
 //!
 //! Names are used as typed: the volume is case-sensitive and nothing here
 //! folds case.
@@ -14,7 +14,7 @@
 use alloc::format;
 use alloc::string::String;
 
-use crate::fs::vfs::{FileKind, FsError, Id};
+use crate::fs::vfs::{FileKind, FsError, Id, Last};
 use crate::process::image::VfsFile;
 
 /// The `/system/lib` path a name in a conventional library directory stands
@@ -38,22 +38,24 @@ pub(super) fn alias(path: &str) -> Option<String> {
         Err(FsError::NotFound) => {}
         _ => return None,
     }
-    crate::fs::abi_stat(id, &target)
+    // It may be a link itself (`libfoo.so` to `libfoo.so.1`).
+    let real = crate::fs::abi_follow(id, "/", &target, Last::Follow).ok()?;
+    crate::fs::abi_stat(id, &real)
         .ok()
         .filter(|meta| meta.kind == FileKind::File)
-        .map(|_| target)
+        .map(|_| real)
 }
 
 /// Open the program interpreter a `PT_INTERP` names, as the caller may read
-/// it: the file at `path` exactly as stored, else its `/system/lib`
-/// counterpart.
+/// it: the file at `path`, through links as any program's own path, else its
+/// `/system/lib` counterpart.
 pub(crate) fn open_interpreter(path: &str) -> Result<VfsFile, FsError> {
     let id = Id::current();
-    let target = alias(path);
-    let real = target.as_deref().unwrap_or(path);
+    let path = crate::fs::abi_follow(id, "/", path, Last::Follow)?;
+    let real = alias(&path).unwrap_or(path);
     // Like `execve` of the program itself: the interpreter must be
     // readable and executable by the caller.
-    VfsFile::abi_for(id, real, crate::fs::vfs::READ | crate::fs::vfs::EXECUTE)
+    VfsFile::abi_for(id, &real, crate::fs::vfs::READ | crate::fs::vfs::EXECUTE)
 }
 
 /// [`super::path::open_named`], with a shared object looked up in a

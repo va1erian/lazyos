@@ -106,7 +106,7 @@ impl Ext2 {
     /// Remove one node; `ancestors` holds the inodes of the directories above it.
     fn remove_node(&self, path: &str, ancestors: &mut Vec<u64>) -> Result<(), Ext2Error> {
         let meta = self.lookup(path)?;
-        if meta.kind == FileKind::File {
+        if meta.kind != FileKind::Dir {
             return self.unlink(path);
         }
         if ancestors.len() >= MAX_TREE_DEPTH || ancestors.contains(&meta.ino) {

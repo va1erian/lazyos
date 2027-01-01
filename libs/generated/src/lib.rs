@@ -262,6 +262,11 @@ pub mod os_lazy_shell_tray_events_v1;
 #[rustfmt::skip]
 pub mod os_lazy_usb_audio_v1;
 
+#[cfg(feature = "vfs_v1")]
+/// `os.lazy.vfs.v1` (interface id `0x13d8f946bc2d9a45`).
+#[rustfmt::skip]
+pub mod os_lazy_vfs_v1;
+
 #[cfg(feature = "webd_view_v1")]
 /// `os.lazy.webd.view.v1` (interface id `0x4fe4e35a0bc7bd89`).
 #[rustfmt::skip]

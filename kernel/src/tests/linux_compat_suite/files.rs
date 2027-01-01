@@ -26,8 +26,8 @@ fn readlink(path: &str) -> Result<String, u64> {
 }
 
 /// `/proc/self/{exe,cwd,fd/N}` resolve; a plain file is `EINVAL` (what
-/// `realpath` relies on), a missing one `ENOENT`; a symbolic link is `EPERM`
-/// (no filesystem stores one) and a hard link to a missing file `ENOENT`
+/// `realpath` relies on), a missing one `ENOENT`; a symbolic link reads
+/// back its target and a hard link to a missing file `ENOENT`
 /// (hard links themselves: `linux_link_*`).
 pub fn links_and_readlink() -> Result<(), String> {
     fresh()?;
@@ -77,8 +77,13 @@ pub fn links_and_readlink() -> Result<(), String> {
         "link of a missing file"
     );
     check!(
-        sys(SYMLINK, &[a.as_ptr() as u64, b.as_ptr() as u64]) == EPERM,
+        sys(SYMLINK, &[a.as_ptr() as u64, b.as_ptr() as u64]) == 0,
         "symlink"
+    );
+    check!(
+        readlink("/tmp/b") == Ok(String::from("/tmp/a")),
+        "a symbolic link: {:?}",
+        readlink("/tmp/b")
     );
     check!(
         sys_checked(SYMLINK, &[8, b.as_ptr() as u64]) == EFAULT,

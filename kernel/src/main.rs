@@ -195,6 +195,11 @@ pub(crate) fn kernel_main(handoff: platform::handoff::Handoff) -> ! {
         Ok(()) => serial_println!("msg: registry name os.lazy.messenger.registry published"),
         Err(error) => serial_println!("msg: registry name publish failed: {error}"),
     }
+    // The services the kernel answers itself, in the caller's own identity.
+    match ipc::kernel_services::publish() {
+        Ok(()) => serial_println!("msg: kernel services published"),
+        Err(error) => serial_println!("msg: kernel services failed: {error}"),
+    }
     // The ABI bench's BusyBox row (`LAZYOS_BUSYBOX_TEST=1`) runs one command
     // and prints the marker, so the bench can classify it from serial. Every
     // other image boots its normal profile; BusyBox is embedded so the profiles

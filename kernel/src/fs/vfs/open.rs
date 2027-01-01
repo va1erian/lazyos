@@ -15,9 +15,7 @@
 //! a later file that reused the number.
 
 use super::node::{fs_key, Node, NodeId};
-use super::{
-    check_access, confine_gate, FileKind, FsError, Id, Meta, NamesGuard, Path, Vfs, EXECUTE, WRITE,
-};
+use super::{check_access, confine_gate, FsError, Id, Meta, NamesGuard, Path, Vfs, EXECUTE, WRITE};
 
 /// The file a create made: its filesystem instance and its node (for a
 /// backend without nodes, its inode number alone).
@@ -85,15 +83,11 @@ impl Vfs {
         let (pin, names) = self.guarded_hold(&path, |layout| {
             confine_gate(id, &path, crate::ipc::confine::access_of_mask(mask))?;
             let meta = self.check_path(id, &path, 0)?;
-            if meta.kind != FileKind::File {
-                return Err(FsError::IsDir);
-            }
+            meta.kind.need_file()?;
             self.pin_in(&path, layout, false)
         })?;
         let (opened, meta) = self.call(&pin.fs, |fs| fs.open_node_meta(&pin.rel))?;
-        if meta.kind != FileKind::File {
-            return Err(FsError::IsDir);
-        }
+        meta.kind.need_file()?;
         let fs = fs_key(&pin.fs);
         let made = created.is_some_and(|made| {
             made.fs == fs

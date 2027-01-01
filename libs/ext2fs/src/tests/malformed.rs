@@ -280,14 +280,16 @@ fn inode_offset_1k(io: &MemIo, ino: usize) -> usize {
 }
 
 #[test]
-fn symlinks_and_devices_are_not_supported() {
+fn devices_are_not_supported() {
     let (io, fs) = fresh(2 * 1024 * 1024, 4096);
     fs.write_file("/f", b"x", 0o644, 0, 0, 0).unwrap();
     let ino = fs.lookup("/f").unwrap().ino as usize;
     let at = inode_offset(&io, ino);
-    poke(&io, at, &(0o120777u16).to_le_bytes()); // a symlink
-    assert_eq!(fs.lookup("/f"), Err(Ext2Error::NotSupported));
-    assert_eq!(fs.read("/f", 0, &mut [0u8; 4]), Err(Ext2Error::IsDir));
-    poke(&io, at, &(0o060644u16).to_le_bytes()); // a block device
-    assert_eq!(fs.lookup("/f"), Err(Ext2Error::NotSupported));
+    // A block device, a character device, a FIFO, a socket.
+    for mode in [0o060644u16, 0o020644, 0o010644, 0o140644] {
+        poke(&io, at, &mode.to_le_bytes());
+        assert_eq!(fs.lookup("/f"), Err(Ext2Error::NotSupported));
+        assert_eq!(fs.read("/f", 0, &mut [0u8; 4]), Err(Ext2Error::IsDir));
+        assert_eq!(fs.unlink("/f"), Err(Ext2Error::IsDir));
+    }
 }

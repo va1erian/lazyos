@@ -57,7 +57,7 @@ fn c(text: &str) -> Vec<u8> {
 /// `resolve` as `sys_execve` calls it for `path` run with `args`.
 fn resolve(path: &str, args: &[&str]) -> Result<shebang::Image, u64> {
     let argv = args.iter().map(|arg| c(arg)).collect();
-    shebang::resolve(String::from(path), Vec::from(path.as_bytes()), argv)
+    shebang::start(path, argv)
 }
 
 fn show(argv: &[Vec<u8>]) -> Vec<String> {

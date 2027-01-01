@@ -3,7 +3,8 @@
 use super::*;
 
 impl Ext2 {
-    /// Rename `from` to `to`. A file replaces a file (crash-ordered, see
+    /// Rename `from` to `to`, a symbolic link itself and never its target. A
+    /// file or link replaces a file or link (crash-ordered, see
     /// `rename_file.rs`), a directory may replace only an empty directory, and
     /// a directory cannot move below itself.
     pub fn rename(&self, from: &str, to: &str) -> Result<(), Ext2Error> {
@@ -27,7 +28,7 @@ impl Ext2 {
         let (child_ino, _) = self.find_entry(from_parent_ino, from_name)?;
         let mut child = self.read_inode(child_ino)?;
         let child_kind = kind_from_mode(le16(&child, INO_MODE)).ok_or(Ext2Error::NotSupported)?;
-        if child_kind == FileKind::File {
+        if child_kind != FileKind::Dir {
             // Crash-ordered (see `rename_file.rs`); the rest of this function
             // is the directory path.
             let from = rename_file::Side {
@@ -40,10 +41,10 @@ impl Ext2 {
                 parent: &mut to_parent,
                 name: to_name,
             };
-            return self.rename_file(from, to, child_ino, &mut child);
+            return self.rename_file(from, to, child_ino, &mut child, entry_type(child_kind));
         }
         // Moving a directory below itself would make a cycle.
-        if child_kind == FileKind::Dir && self.is_within(child_ino, to_parent_ino)? {
+        if self.is_within(child_ino, to_parent_ino)? {
             return Err(Ext2Error::Invalid);
         }
 
@@ -60,7 +61,7 @@ impl Ext2 {
                         return Err(Ext2Error::NotEmpty);
                     }
                 }
-                FileKind::File => return Err(Ext2Error::NotDir),
+                FileKind::File | FileKind::Symlink => return Err(Ext2Error::NotDir),
             }
             self.remove_entry(to_parent_ino, &mut to_parent, to_name)?;
             self.barrier()?; // the entry before the counts that covered it

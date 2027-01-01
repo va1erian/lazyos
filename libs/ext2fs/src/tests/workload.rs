@@ -202,6 +202,7 @@ pub fn walk(fs: &Ext2, visit: &mut dyn FnMut(&str, &[u8])) {
             let path = format!("{dir}/{}", entry.name);
             match entry.kind {
                 FileKind::Dir => queue.push(path),
+                FileKind::Symlink => {}
                 FileKind::File => {
                     let Ok(meta) = fs.lookup(&path) else { continue };
                     let mut data = std::vec![0u8; meta.size.min(1 << 20) as usize];

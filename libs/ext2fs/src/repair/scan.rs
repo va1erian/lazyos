@@ -198,7 +198,7 @@ impl Ext2 {
             (1..self.first_ino).filter(|&ino| ino != ROOT_INO && !(journaled && ino == JOURNAL_INO))
         {
             let inode = self.read_inode(ino)?;
-            if (0..BLOCK_SLOTS).any(|slot| Self::direct_ptr(&inode, slot) != 0) {
+            if (0..BLOCK_SLOTS).any(|slot| self.direct_ptr(&inode, slot) != 0) {
                 return Err(refuse(format!("reserved inode {ino} owns blocks")));
             }
         }
@@ -218,8 +218,10 @@ impl Ext2 {
             match live_kind(&inode) {
                 None => scan.to_free.push(ino),
                 Some(FileKind::Dir) => dirs.push(ino),
+                // A link always holds its target.
+                Some(FileKind::Symlink) => files.push(ino),
                 Some(FileKind::File) => {
-                    let pointers = (0..BLOCK_SLOTS).any(|slot| Self::direct_ptr(&inode, slot) != 0);
+                    let pointers = (0..BLOCK_SLOTS).any(|slot| self.direct_ptr(&inode, slot) != 0);
                     if self.file_size(&inode) == 0 && !pointers {
                         scan.to_free.push(ino);
                     } else {

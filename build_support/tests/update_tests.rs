@@ -324,3 +324,92 @@ fn the_manifest_is_never_left_empty_or_beside_a_second_copy() {
     let (_, manifest, _) = validate(&dir.image()).unwrap();
     assert!(manifest.entries.contains_key("/SUPER.ELF"));
 }
+
+#[test]
+fn a_link_at_a_state_directory_stays() {
+    let dir = Scratch::new();
+    build(&dir, &first_files(), &settings()).unwrap();
+    let owner = ext2fs::Owner::ROOT;
+    let moved = ["/logs", "/conf", "/accounts", "/apps", "/data"];
+    {
+        let volume = open_rw(&dir.image());
+        volume.mkdir("/big", 0o700, owner).unwrap();
+        volume.mkdir_p("/accounts/db", 0o700, 0, 0).unwrap();
+        volume.lookup("/home/user").expect("a seeded home");
+        volume.remove_tree("/home/user").unwrap();
+        for state in moved {
+            let place = format!("/big{state}");
+            let _ = volume.mkdir(state, 0o755, owner);
+            volume.rename(state, &place).unwrap();
+            volume.symlink(state, &place, owner).unwrap();
+        }
+        volume
+            .symlink("/system/.image-manifest.new", "/big/m", owner)
+            .unwrap();
+        volume.flush().unwrap();
+    }
+    build(&dir, &first_files(), &settings()).unwrap();
+    let volume = open_rw(&dir.image());
+    for state in moved {
+        let place = format!("/big{state}");
+        assert_eq!(volume.read_link(state).unwrap(), place);
+    }
+    assert!(
+        volume.lookup("/home/user").is_err(),
+        "a deleted home was seeded again"
+    );
+    assert!(
+        volume.lookup("/big/m").is_err(),
+        "the manifest left /system"
+    );
+    assert_fsck_clean(&dir.image());
+}
+
+#[test]
+fn a_link_at_a_path_the_build_owns_is_replaced_and_its_target_kept() {
+    let dir = Scratch::new();
+    let seed = || OsFile {
+        placement: Placement {
+            seed: true,
+            ..Placement::ROOT
+        },
+        ..file("/system/share/seed.conf", b"seed".to_vec())
+    };
+    let mut files = first_files();
+    files.push(file("/system/share/tool", b"shipped".to_vec()));
+    files.push(file("/system/share/sub/deep", b"shipped".to_vec()));
+    files.push(seed());
+    build(&dir, &files, &settings()).unwrap();
+    {
+        let volume = open_rw(&dir.image());
+        let owner = ext2fs::Owner::ROOT;
+        volume.mkdir("/mine", 0o755, owner).unwrap();
+        volume
+            .write_file("/mine/tool", b"mine", 0o644, 0, 0, STAMP)
+            .unwrap();
+        volume.unlink("/system/share/sub/deep").unwrap();
+        volume.rmdir("/system/share/sub").unwrap();
+        for (path, target) in [
+            ("/system/share/tool", "/mine/tool"),
+            ("/system/share/sub", "/mine"),
+            ("/system/share/seed.conf", "/mine/tool"),
+        ] {
+            let _ = volume.unlink(path);
+            volume.symlink(path, target, owner).unwrap();
+        }
+        volume.flush().unwrap();
+    }
+    build(&dir, &files, &settings()).unwrap();
+    let volume = open_rw(&dir.image());
+    for path in ["/system/share/tool", "/system/share/sub/deep"] {
+        assert_eq!(volume.read_file(path).unwrap(), b"shipped", "{path}");
+    }
+    assert_eq!(volume.read_file("/mine/tool").unwrap(), b"mine");
+    assert!(volume.lookup("/mine/deep").is_err(), "written through");
+    // A seed is the system's once it is there, as a link too.
+    assert_eq!(
+        volume.read_link("/system/share/seed.conf").unwrap(),
+        "/mine/tool"
+    );
+    assert_fsck_clean(&dir.image());
+}

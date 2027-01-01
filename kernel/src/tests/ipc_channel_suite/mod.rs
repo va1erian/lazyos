@@ -101,6 +101,7 @@ mod quota;
 mod release;
 mod reply_auth;
 mod resilience;
+mod served;
 mod targeted_wake;
 mod waiters;
 
@@ -113,11 +114,17 @@ pub(super) use quota::*;
 pub(super) use release::*;
 pub(super) use reply_auth::*;
 pub(super) use resilience::*;
+pub(super) use served::*;
 pub(super) use targeted_wake::*;
 pub(super) use waiters::*;
 
 pub(super) const CASES: &[(&str, Test)] = &[
     ("ipc_channel_echo_roundtrip", echo_roundtrip),
+    ("ipc_channel_served_calls", served_calls_answer_at_once),
+    ("ipc_channel_served_refusals", served_refusals),
+    ("ipc_channel_served_quota", served_quota_comes_first),
+    ("ipc_channel_served_connections", served_connections),
+    ("ipc_channel_served_soak", served_soak),
     (
         "ipc_channel_one_way_order_and_limits",
         one_way_order_and_limits,

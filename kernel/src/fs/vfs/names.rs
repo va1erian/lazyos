@@ -5,6 +5,7 @@
 
 use alloc::string::String;
 
+use super::link::may_name;
 use super::table::Pin;
 use super::{check_sticky, FileKind, FsError, Id, Meta, Path, Vfs, EXECUTE, WRITE};
 
@@ -44,7 +45,7 @@ impl Vfs {
         Ok(meta)
     }
 
-    /// Remove a regular file. The parent needs write permission and the sticky
+    /// Remove a regular file or a symbolic link (never its target). The parent needs write permission and the sticky
     /// bit protects entries in shared directories.
     pub fn unlink(&self, id: Id, path: &str) -> Result<(), FsError> {
         let path = Path::parse(path);
@@ -87,7 +88,7 @@ impl Vfs {
         let target = self.stat_path(path)?;
         match (kind, target.kind) {
             (FileKind::File, FileKind::Dir) => return Err(FsError::IsDir),
-            (FileKind::Dir, FileKind::File) => return Err(FsError::NotDir),
+            (FileKind::Dir, FileKind::File | FileKind::Symlink) => return Err(FsError::NotDir),
             _ => {}
         }
         check_sticky(&dir, &target, id)?;
@@ -134,6 +135,7 @@ impl Vfs {
             return Err(FsError::Invalid); // would orphan the subtree
         }
         check_sticky(&from_dir, &target, id)?;
+        may_name(id, &target)?;
         if let Ok(existing) = self.stat_path(to) {
             check_sticky(&to_dir, &existing, id)?;
         }

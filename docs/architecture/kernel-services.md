@@ -1,0 +1,68 @@
+# Interfaces the kernel serves itself
+
+**What it is.** A few Messenger interfaces answered by the kernel, inside the
+caller's own call, instead of by a service task. The first is `os.lazy.vfs.v1`
+(files by path: symbolic links and what goes with them).
+
+**Key files**
+
+| Path | Role |
+|---|---|
+| `idl/vfs.midl` | The interface; client and server code are generated |
+| `kernel/src/ipc/kernel_services.rs` | The list of services, their registration at boot, the request a generated `dispatch` reads |
+| `kernel/src/ipc/kernel_services/vfs.rs` | The methods: a path resolved, then one `fs::abi_*` call |
+| `kernel/src/ipc/channels/served.rs` | A channel whose far side is a kernel function |
+| `kernel/src/tests/ipc_channel_suite/served.rs` | The channel's tests and soak |
+| `kernel/src/tests/ext2_suite/data_fds/symlinks/service.rs` | The interface's tests |
+
+## Why not a service
+
+New things a program can do on LazyOS are Messenger calls, or can be reached by
+one. For most that means a service. Files are different: a service that opened,
+linked or resolved paths for others would do it with its own rights, and would
+have to work out for every request what the caller may do. That is the classic
+way to be tricked into using rights the caller lacks, and symbolic links make it
+easier: the check and the use can be made to see different files.
+
+A kernel service has no rights of its own. Its function runs in the calling
+task, so the VFS sees the caller's user, groups and confined label exactly as
+it does for the Linux call beside it, and both go through the same functions.
+
+## What a call does
+
+1. The call is an ordinary one: the parcel is validated, the ACL and the label
+   policy judge `(interface, method)`, and the verdict is audited.
+2. The channel's service side carries a function instead of an inbox. It runs
+   at once, with no lock held. It may wait (a user-space filesystem can be
+   asked), like the Linux call.
+3. The reply is left in the caller's transaction, already ended. `await_reply`,
+   the completion queue, the cap on uncollected replies and their quota charge
+   are those of every call. `CallBegin` therefore returns after the work is
+   done: the call is not asynchronous, and a deadline does not cut it short.
+
+A one-way message and a message with objects are refused. A refusal by the
+service is the standard error field with a Linux errno.
+
+## Rules
+
+* **A handle is worth nothing by itself.** Whoever calls acts as themselves, so
+  passing a handle on, or calling through one that another user resolved, gives
+  no more than resolving the name does.
+* **A handler never decides who may do what.** It calls what the Linux call
+  calls. A check that only one of the two makes is a bug.
+* **`Resolve` and `Connect` both work.** `Connect` makes a private channel the
+  kernel serves too, charged to the client and freed when the client closes it.
+  Closing a resolved handle ends nothing for others.
+* **A task that serves a disk gets `EAGAIN`** while another task waits in a
+  filesystem, as from the native file calls: it could be waiting for itself.
+* **Labels.** An app needs the interface in its manifest. A confined label also
+  has its file rules asked about every path. Developer tools may call it
+  (`tools/devtool/reviewed_interfaces.txt`): it opens nothing their file calls
+  do not.
+
+## Adding one
+
+Write the `.midl`, generate, implement the generated `Server` trait in
+`kernel/src/ipc/kernel_services/`, add a row to `SERVICES`, and class the
+interface for developer tools. Do this only for work that must have the caller's
+identity in the kernel; anything else is a service task.

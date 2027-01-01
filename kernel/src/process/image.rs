@@ -321,9 +321,7 @@ impl VfsFile {
     }
 
     fn new(tree: Tree, id: Id, path: &str, kind: FileKind, len: u64) -> Result<VfsFile, FsError> {
-        if kind != FileKind::File {
-            return Err(FsError::IsDir);
-        }
+        kind.need_file()?;
         Ok(VfsFile {
             tree,
             id,

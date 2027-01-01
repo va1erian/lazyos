@@ -27,6 +27,7 @@ pub mod epoll;
 pub mod eventfd;
 pub mod handles;
 pub mod inet;
+pub mod kernel_services;
 pub mod label_trace;
 pub mod labels;
 pub mod notify;

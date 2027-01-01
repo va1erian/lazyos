@@ -52,6 +52,7 @@ pub mod filetype {
     pub const DIRECTORY: u8 = 3;
     pub const REGULAR_FILE: u8 = 4;
     pub const SOCKET_STREAM: u8 = 6;
+    pub const SYMBOLIC_LINK: u8 = 7;
 }
 
 /// `oflags`: how `path_open` opens.

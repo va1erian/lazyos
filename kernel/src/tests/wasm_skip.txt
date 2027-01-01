@@ -294,6 +294,7 @@ loader_pie_loads_beside_its_interpreter program starts an ELF program; the WebAs
 loader_static_images_are_unchanged program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 loader_interpreter_failures program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 loader_lib_directories_are_served_from_system_lib trusted hands the syscall surface kernel buffers, and needs linux-abi too
+loader_interpreter_behind_links program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 loader_dynamic_load_soak program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 task_sched_idle_wake_keeps_virtual_time fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_guard_hog_cannot_starve_normal fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -456,6 +457,7 @@ label_wifi_names_soak program starts an ELF program; the WebAssembly loader take
 label_soak_register_load_cycles program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_calls_are_the_intersection program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_entered_only_by_its_program program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
+label_child_entered_through_a_link program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_stamp_is_narrow program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
 label_child_may_not_start_programs linux-abi the Linux personality has no WebAssembly ABI backend
 label_child_not_entered_with_handles program starts an ELF program; the WebAssembly loader takes only wasm modules (WA2b)
@@ -805,6 +807,38 @@ fs_ramfs_dir_link_counts trusted hands the syscall surface kernel buffers, and n
 linux_filemap_cache_body_blob_links trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_link_soak_cycles trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_link_soak_mapping trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_is_a_node trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_names_not_targets trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_attributes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_survives_remount trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_read_only_volume trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_directory_entries trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_open_flags trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_create_through trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_directories trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_dot_dot trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_trailing_slash trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_empty_path trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_loops trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_long_paths trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_across_mounts trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_linkat trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_sticky_directory trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_system_identities trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_both_ends_judged trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_swap_fails_closed trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_dot_dot_tells_nothing trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_renaming trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_work_is_bounded trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_dirfd_is_an_int trusted hands the syscall surface kernel buffers, and needs linux-abi too
+native_symlink_never_followed trusted hands the syscall surface kernel buffers
+vfs_service_methods trusted hands the syscall surface kernel buffers, and needs linux-abi too
+vfs_service_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+vfs_service_acts_as_its_caller trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_soak_cycles trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_symlink_soak_swaps trusted hands the syscall surface kernel buffers, and needs linux-abi too
+vfs_service_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
 bcache_deferred_rule fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 bcache_deferred_writeback_by_users fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 bcache_soak_deferred_writeback fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -924,6 +958,8 @@ native_exec_read_char_leaves_seqpacket_messages_intact trusted hands the syscall
 native_exec_soak_spawn_exit_cycles trusted hands the syscall surface kernel buffers, and needs program too
 exec_perm_spawn_matrix trusted hands the syscall surface kernel buffers
 exec_perm_execve_matrix trusted hands the syscall surface kernel buffers, and needs linux-abi too
+exec_perm_short_name_link linux-abi the Linux personality has no WebAssembly ABI backend
+exec_perm_made_up_links trusted hands the syscall surface kernel buffers, and needs linux-abi too
 exec_perm_root_needs_one_x_bit trusted hands the syscall surface kernel buffers
 exec_perm_soak_denied trusted hands the syscall surface kernel buffers
 exec_perm_soak_allowed trusted hands the syscall surface kernel buffers
@@ -935,6 +971,8 @@ confine_creation_and_change trusted hands the syscall surface kernel buffers, an
 confine_ancestors_are_only_visible trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_dot_dot_and_dirfds trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_fabricated_entries trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_symlinks trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_vfs_service trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_execve_and_native_programs trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_native_filesystem_calls trusted hands the syscall surface kernel buffers
 confine_unconfined_are_untouched trusted hands the syscall surface kernel buffers, and needs linux-abi too

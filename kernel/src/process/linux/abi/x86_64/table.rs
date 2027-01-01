@@ -31,7 +31,7 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         3 => fd::sys_close(a1),
         4 => stat::sys_stat_path(a1, a2), // stat(path, buf)
         5 => stat::sys_fstat(a1, a2),     // fstat(fd, buf)
-        6 => stat::sys_stat_path(a1, a2), // lstat(path, buf)
+        6 => stat::sys_lstat(a1, a2),     // lstat(path, buf)
         7 => io::sys_poll(a1, a2, a3),    // poll
         8 => fd::sys_lseek(a1, a2, a3),   // lseek
         9 => mem::sys_mmap(a1, a2, a3, a4, a5, a6),
@@ -89,7 +89,8 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         87 => pathops::sys_unlink(a1),                  // unlink
         90 => attr::sys_chmod(a1, a2),                  // chmod(path, mode)
         91 => attr::sys_fchmod(a1, a2),                 // fchmod(fd, mode)
-        92 | 94 => attr::sys_chown(a1, a2, a3),         // chown/lchown(path, uid, gid)
+        92 => attr::sys_chown(a1, a2, a3),              // chown(path, uid, gid)
+        94 => attr::sys_lchown(a1, a2, a3),             // lchown(path, uid, gid)
         93 => attr::sys_fchown(a1, a2, a3),             // fchown(fd, uid, gid)
         95 => pathops::sys_umask(a1),                   // umask(mask)
         96 => time::sys_gettimeofday(a1),               // gettimeofday(tv, tz)
@@ -218,7 +219,8 @@ fn dispatch_extra(nr: u64, args: [u64; 6]) -> Option<u64> {
         265 => links::sys_linkat(a1, a2, a3, a4, a5),
         266 => links::sys_symlink(a1, a2, a3), // symlinkat(target, dirfd, path)
         267 => links::sys_readlinkat(a1, a2, a3, a4),
-        269 | 439 => pathops::sys_faccessat(a1, a2, a3),
+        269 => pathops::sys_faccessat(a1, a2, a3),
+        439 => pathops::sys_faccessat2(a1, a2, a3, a4),
         270 => select::sys_pselect6(a1, [a2, a3, a4], a5, a6),
         271 => select::sys_ppoll(a1, a2, a3, a4, a5),
         273 => procattr::sys_set_robust_list(a1, a2),

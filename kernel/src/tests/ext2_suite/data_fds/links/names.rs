@@ -109,18 +109,6 @@ pub fn refusals() -> Result<(), String> {
             linkat(AT_FDCWD, "", AT_FDCWD, &format!("{base}/x"), 0) == errno(ENOENT),
             "{base}: linkat of an empty path"
         );
-        // Symbolic links are still not stored anywhere.
-        let (target, name) = (cstr(&f), cstr(&format!("{base}/sym")));
-        check!(
-            syscall(
-                SYS_SYMLINK,
-                target.as_ptr() as u64,
-                name.as_ptr() as u64,
-                0,
-                0
-            ) == errno(EPERM),
-            "{base}: symlink"
-        );
         check!(ino_links(&f)?.1 == 1, "{base}: a refused link counted");
         check!(path_call(SYS_UNLINK, &f, 0) == 0, "unlink {f}");
         check!(path_call(SYS_RMDIR, &d, 0) == 0, "rmdir {d}");

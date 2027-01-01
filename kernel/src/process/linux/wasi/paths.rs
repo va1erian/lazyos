@@ -5,8 +5,9 @@
 //! WASI's capability rule: a path is relative to a directory descriptor
 //! and names nothing outside that directory. [`resolve`] refuses an
 //! absolute path and a `..` that would climb above the descriptor's
-//! directory (`NOTCAPABLE`), folding the rest lexically, which is the real
-//! answer here: the VFS has no symbolic links. What the program may then
+//! directory (`NOTCAPABLE`), folding the rest lexically. A symbolic link is never
+//! followed (`LOOP`): it could lead out of the directory
+//! (docs/architecture/symlinks.md, rule 8). What the program may then
 //! do with the path is its identity's question, asked by the same VFS
 //! checks as any open. This scopes WASI's path calls; it is no sandbox:
 //! a WASI program that imports `lazyos.syscall` names absolute paths
@@ -15,14 +16,14 @@
 
 use alloc::string::String;
 
-use super::fds::filestat_of;
+use super::fds::{filestat_of, filetype_of};
 use super::user::{path, put, put_u32};
 use super::{halves, linux, Ret};
 use crate::fs::vfs::Id;
 use crate::process::linux::abi::O_DIRECTORY;
 use crate::process::linux::errno::fs_err;
 use crate::process::linux::{cwd, fd as lfd, path as lpath, stat};
-use wasiabi::{errno, fdflags, oflags, rights};
+use wasiabi::{errno, fdflags, filetype, oflags, rights};
 
 /// Linux's open flags, as `open_named` takes them.
 const O_WRONLY: u64 = 0o1;
@@ -159,8 +160,8 @@ const DIR_MODE: u16 = 0o700;
 /// `path_open(fd, dirflags, path, len, oflags, rights_base,
 /// rights_inheriting, fdflags, out)`, packed as `[fd | dirflags << 32,
 /// path | len << 32, oflags | fdflags << 32, rights_base,
-/// rights_inheriting, out]`. Symbolic links do not exist, so `dirflags`
-/// changes nothing; inheriting rights are advisory.
+/// rights_inheriting, out]`. Symbolic links are never followed, so
+/// `dirflags` changes nothing; inheriting rights are advisory.
 pub(super) fn open(a: [u64; 6]) -> Ret {
     let (dirfd, _) = halves(a[0]);
     let (ptr, len) = halves(a[1]);
@@ -233,10 +234,14 @@ pub(super) fn rename(a: [u64; 6]) -> Ret {
     crate::fs::abi_rename(Id::current(), &from.full, &to.full).map_err(vfs)
 }
 
-/// `path_readlink(fd, path, len, ...)`: there are no links, so a path
-/// that names something names no link.
+/// `path_readlink(fd, path, len, ...)`: a WASI program goes through no link
+/// and reads none (`NOTSUP`); any other path that names something is `INVAL`.
 pub(super) fn readlink(dirfd: u64, ptr: u64, len: u64) -> Ret {
     let full = named(dirfd, ptr, len)?.full;
-    stat::path_attrs(&full).map_err(super::lerr)?;
-    Err(errno::INVAL)
+    let attrs = stat::path_attrs(&full).map_err(super::lerr)?;
+    Err(if filetype_of(attrs.mode) == filetype::SYMBOLIC_LINK {
+        errno::NOTSUP
+    } else {
+        errno::INVAL
+    })
 }
