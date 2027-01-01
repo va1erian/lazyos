@@ -111,9 +111,18 @@ impl Error {
     }
 }
 
+/// An occupied slot. The user who paid for it gets the charge back, whoever
+/// the task is by then: a task may change its user and come back
+/// (`credentials::change_ids`).
+#[derive(Clone, Copy)]
+struct Held {
+    entry: HandleEntry,
+    payer: u32,
+}
+
 /// Slot table for one process: handle index -> entry.
 struct Table {
-    slots: Vec<Option<HandleEntry>>,
+    slots: Vec<Option<Held>>,
 }
 
 impl Table {
@@ -124,42 +133,38 @@ impl Table {
     /// The slot `handle` names, if any. A handle that does not fit a
     /// `usize` names none (on a 32-bit kernel, 4 GiB plus `n` is not slot
     /// `n`).
-    fn slot(&self, handle: u64) -> Option<&Option<HandleEntry>> {
+    fn slot(&self, handle: u64) -> Option<&Option<Held>> {
         self.slots.get(usize::try_from(handle).ok()?)
     }
 
     /// [`Table::slot`], mutable.
-    fn slot_mut(&mut self, handle: u64) -> Option<&mut Option<HandleEntry>> {
+    fn slot_mut(&mut self, handle: u64) -> Option<&mut Option<Held>> {
         self.slots.get_mut(usize::try_from(handle).ok()?)
     }
 
     fn entry(&self, handle: u64) -> Result<HandleEntry, Error> {
         self.slot(handle)
-            .and_then(|slot| *slot)
+            .and_then(|slot| slot.map(|held| held.entry))
             .ok_or(Error::InvalidHandle)
     }
 
-    fn open(&mut self, kind: HandleKind, rights: u32, object_id: u64) -> Result<u64, Error> {
-        let entry = HandleEntry {
-            kind,
-            rights,
-            object_id,
-        };
+    fn open(&mut self, entry: HandleEntry, payer: u32) -> Result<u64, Error> {
+        let held = Held { entry, payer };
         // Reuse the lowest free slot so handle numbers stay small.
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if slot.is_none() {
-                *slot = Some(entry);
+                *slot = Some(held);
                 return Ok(index as u64);
             }
         }
         if self.slots.len() >= MAX_HANDLES {
             return Err(Error::NoFreeHandle);
         }
-        self.slots.push(Some(entry));
+        self.slots.push(Some(held));
         Ok((self.slots.len() - 1) as u64)
     }
 
-    fn duplicate(&mut self, handle: u64, rights: u32) -> Result<u64, Error> {
+    fn duplicate(&mut self, handle: u64, rights: u32, payer: u32) -> Result<u64, Error> {
         let entry = self.entry(handle)?;
         if entry.rights & rights::DUPLICATE == 0 {
             return Err(Error::MissingRight);
@@ -168,27 +173,25 @@ impl Table {
         if rights & !entry.rights != 0 {
             return Err(Error::MissingRight);
         }
-        self.open(entry.kind, rights, entry.object_id)
+        self.open(HandleEntry { rights, ..entry }, payer)
     }
 
     fn drop_rights(&mut self, handle: u64, drop: u32) -> Result<(), Error> {
         match self.slot_mut(handle) {
-            Some(Some(entry)) => {
-                entry.rights &= !drop;
+            Some(Some(held)) => {
+                held.entry.rights &= !drop;
                 Ok(())
             }
             _ => Err(Error::InvalidHandle),
         }
     }
 
-    fn close(&mut self, handle: u64) -> Result<(), Error> {
-        match self.slot_mut(handle) {
-            Some(slot) if slot.is_some() => {
-                *slot = None;
-                Ok(())
-            }
-            _ => Err(Error::InvalidHandle),
-        }
+    /// Free the slot; who paid for it.
+    fn close(&mut self, handle: u64) -> Result<u32, Error> {
+        self.slot_mut(handle)
+            .and_then(Option::take)
+            .map(|held| held.payer)
+            .ok_or(Error::InvalidHandle)
     }
 
     fn count(&self) -> usize {
@@ -207,73 +210,68 @@ fn with_table<R>(f: impl FnOnce(&mut Table) -> R) -> Result<R, Error> {
     Ok(f(table))
 }
 
-/// Charge one handle to `slot`'s uid (issue #103), mapping a quota refusal
-/// onto the handle-table vocabulary.
-fn charge_handle(slot: usize) -> Result<(), Error> {
-    quota::charge_for_slot(slot, Resource::Handles, 1).map_err(|_| Error::Quota)
+/// Charge one handle to the user `slot` is now (issue #103), mapping a quota
+/// refusal onto the handle-table vocabulary; who paid.
+fn charge_handle(slot: usize) -> Result<u32, Error> {
+    let payer = crate::ipc::credentials::of(slot).uid;
+    quota::charge(payer, Resource::Handles, 1).map_err(|_| Error::Quota)?;
+    Ok(payer)
 }
 
-/// Give one handle back to `slot`'s uid. Saturating, so teardown of an
-/// unbalanced table cannot underflow.
-fn release_handle(slot: usize, count: u64) {
-    quota::release_for_slot(slot, Resource::Handles, count);
+/// Give one handle back to who paid for it.
+fn release_handle(payer: u32) {
+    quota::release(payer, Resource::Handles, 1);
 }
 
-/// Allocate a handle to `object_id` with the given rights.
+/// Put what `add` makes, paid for by the user `slot` is now, in its table.
 ///
 /// The per-process [`MAX_HANDLES`] check stays the first line inside the table;
 /// the per-uid aggregate (issue #103) is charged here, so two tasks of the same
 /// user share one limit.
-pub fn open(kind: HandleKind, rights: u32, object_id: u64) -> Result<u64, Error> {
-    let slot = crate::task::current();
-    charge_handle(slot)?;
-    match with_table(|table| table.open(kind, rights, object_id))? {
-        Ok(handle) => Ok(handle),
-        Err(error) => {
-            release_handle(slot, 1);
-            Err(error)
-        }
+fn add_to(
+    slot: usize,
+    add: impl FnOnce(&mut Table, u32) -> Result<u64, Error>,
+) -> Result<u64, Error> {
+    let payer = charge_handle(slot)?;
+    let added = match TABLES.lock().get_mut(slot) {
+        Some(table) => add(table, payer),
+        None => Err(Error::BadTask),
+    };
+    if added.is_err() {
+        release_handle(payer);
     }
+    added
+}
+
+/// Allocate a handle to `object_id` with the given rights.
+pub fn open(kind: HandleKind, rights: u32, object_id: u64) -> Result<u64, Error> {
+    open_for_task(crate::task::current(), kind, rights, object_id)
 }
 
 /// Duplicate `handle` into a new handle with equal or narrower rights.
 pub fn duplicate(handle: u64, rights: u32) -> Result<u64, Error> {
-    let slot = crate::task::current();
-    charge_handle(slot)?;
-    match with_table(|table| table.duplicate(handle, rights))? {
-        Ok(copy) => Ok(copy),
-        Err(error) => {
-            release_handle(slot, 1);
-            Err(error)
-        }
-    }
+    add_to(crate::task::current(), |table, payer| {
+        table.duplicate(handle, rights, payer)
+    })
 }
 
 /// Drop a handle. The object itself is released when its last handle closes.
 pub fn close(handle: u64) -> Result<(), Error> {
-    let slot = crate::task::current();
-    let result = with_table(|table| table.close(handle))?;
-    if result.is_ok() {
-        release_handle(slot, 1);
-    }
-    result
+    close_for_task(crate::task::current(), handle)
 }
 
 /// Drop a handle from a specific task slot's table.
 ///
-/// The counterpart of [`close`] for teardown: the caller is not the owner (the
-/// dead task's slot is being reclaimed), so the per-uid handle charge is
-/// released against the slot's own stamped uid.
+/// The counterpart of [`close`] for teardown, where the caller is not the owner
+/// (the dead task's slot is being reclaimed).
 pub fn close_for_task(slot: usize, handle: u64) -> Result<(), Error> {
-    let result = {
+    let payer = {
         let mut tables = TABLES.lock();
         let table = tables.get_mut(slot).ok_or(Error::BadTask)?;
-        table.close(handle)
+        table.close(handle)?
     };
-    if result.is_ok() {
-        release_handle(slot, 1);
-    }
-    result
+    release_handle(payer);
+    Ok(())
 }
 
 /// Permanently remove the rights in `drop` from a handle in task `slot`'s
@@ -295,7 +293,9 @@ pub fn object_refs(kind: HandleKind, object_id: u64) -> usize {
     tables
         .iter()
         .flat_map(|table| table.slots.iter())
-        .filter(|slot| slot.is_some_and(|entry| entry.kind == kind && entry.object_id == object_id))
+        .filter(|slot| {
+            slot.is_some_and(|held| held.entry.kind == kind && held.entry.object_id == object_id)
+        })
         .count()
 }
 
@@ -306,7 +306,7 @@ pub fn object_refs(kind: HandleKind, object_id: u64) -> usize {
 pub fn holds(slot: usize, kind: HandleKind, object_id: u64, required: u32) -> bool {
     let tables = TABLES.lock();
     tables.get(slot).is_some_and(|table| {
-        table.slots.iter().flatten().any(|entry| {
+        table.slots.iter().flatten().any(|Held { entry, .. }| {
             entry.kind == kind
                 && entry.object_id == object_id
                 && entry.rights & required == required
@@ -325,7 +325,7 @@ pub fn entries_for_task(slot: usize) -> Vec<(u64, HandleEntry)> {
             .slots
             .iter()
             .enumerate()
-            .filter_map(|(index, entry)| entry.map(|entry| (index as u64, entry)))
+            .filter_map(|(index, slot)| slot.map(|held| (index as u64, held.entry)))
             .collect(),
         None => Vec::new(),
     }
@@ -347,7 +347,7 @@ pub fn channel_objects() -> Vec<u64> {
             table
                 .slots
                 .iter()
-                .filter_map(|slot| *slot)
+                .filter_map(|slot| slot.map(|held| held.entry))
                 .filter(|entry| matches!(entry.kind, HandleKind::Channel | HandleKind::Endpoint))
                 .map(|entry| entry.object_id),
         );
@@ -382,21 +382,12 @@ pub fn open_for_task(
     rights: u32,
     object_id: u64,
 ) -> Result<u64, Error> {
-    charge_handle(slot)?;
-    let opened = {
-        let mut tables = TABLES.lock();
-        match tables.get_mut(slot) {
-            Some(table) => table.open(kind, rights, object_id),
-            None => Err(Error::BadTask),
-        }
+    let entry = HandleEntry {
+        kind,
+        rights,
+        object_id,
     };
-    match opened {
-        Ok(handle) => Ok(handle),
-        Err(error) => {
-            release_handle(slot, 1);
-            Err(error)
-        }
-    }
+    add_to(slot, |table, payer| table.open(entry, payer))
 }
 
 /// The rights of `handle`, if it exists.
@@ -420,21 +411,19 @@ pub fn count_for_task(slot: usize) -> usize {
 
 /// Drop every handle of a task (process teardown; wires into `Task` later).
 ///
-/// The dropped handles are released from the slot's per-uid aggregate too, so
-/// teardown cannot strand a user above its handle quota.
+/// Each goes back to who paid for it, so teardown cannot strand a user above
+/// its handle quota.
 pub fn reset_for_task(slot: usize) {
     let dropped = {
         let mut tables = TABLES.lock();
-        match tables.get_mut(slot) {
-            Some(table) => {
-                let count = table.count();
-                *table = Table::new();
-                count
-            }
-            None => 0,
-        }
+        tables
+            .get_mut(slot)
+            .map(|table| core::mem::replace(table, Table::new()))
     };
-    if dropped > 0 {
-        release_handle(slot, dropped as u64);
+    for held in dropped
+        .iter()
+        .flat_map(|table| table.slots.iter().flatten())
+    {
+        release_handle(held.payer);
     }
 }

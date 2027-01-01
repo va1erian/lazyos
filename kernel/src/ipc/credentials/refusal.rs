@@ -1,4 +1,4 @@
-//! Why a stamp is refused, for its caller and for the audit ring.
+//! How a stamp was judged, for its caller and for the audit ring.
 
 /// Machine-readable reasons copied into credential-transition audit records.
 pub mod reason {
@@ -16,6 +16,16 @@ pub mod reason {
     /// A labelled task's spawn into a `dev:` label its rules do not allow, or
     /// one that holds no approved rule set (`ipc::devspawn`).
     pub const TRANSITION_DEV_NOT_ALLOWED: u32 = 6;
+    /// A task changed its own ids and may still come back. Recorded only while
+    /// tracing.
+    pub const IDS_MOVED: u32 = 7;
+    /// A task took back user 0, and its capabilities, as the effective one.
+    /// Recorded only while tracing.
+    pub const IDS_RETURNED: u32 = 8;
+    /// A task changed its own ids to others, for good.
+    pub const IDS_CHANGED: u32 = 9;
+    /// A task gave up user 0, by asking or by starting a program.
+    pub const IDS_GAVE_UP_ROOT: u32 = 10;
 }
 
 /// Why a credential transition was refused. Every variant is audited with its

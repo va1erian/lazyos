@@ -411,7 +411,17 @@ pub fn transition_with(
 ) -> Result<Cred, TransitionError> {
     let verdict =
         check_stamp(actor_slot, label, requested).and_then(|()| target_ok(actor_slot, target_slot));
-    record_stamp(actor_slot, target_slot, &of(actor_slot), verdict.err());
+    let code = match verdict {
+        Ok(()) => reason::TRANSITION_ALLOWED,
+        Err(error) => error.reason_code(),
+    };
+    record_stamp(
+        actor_slot,
+        target_slot,
+        &of(actor_slot),
+        verdict.is_ok(),
+        code,
+    );
     verdict?;
     let before = of(target_slot);
     set(target_slot, requested);
@@ -426,7 +436,8 @@ fn record_stamp(
     actor_slot: usize,
     target_slot: usize,
     actor: &Cred,
-    refused: Option<TransitionError>,
+    allow: bool,
+    reason_code: u32,
 ) {
     audit::record(AuditEvent {
         ticks: crate::task::ticks(),
@@ -435,19 +446,18 @@ fn record_stamp(
         label_id: actor.label_id,
         interface_id: AUDIT_INTERFACE,
         method: AUDIT_METHOD_SET,
-        allow: refused.is_none(),
-        reason_code: refused.map_or(reason::TRANSITION_ALLOWED, TransitionError::reason_code),
+        allow,
+        reason_code,
         // The target slot is the correlation id: `messengerctl why` style tools
         // can trace "who stamped this process".
         txn_id: target_slot as u64,
     });
 }
 
-/// What follows a changed effective id: a new start with the CPU quota, and no
-/// parent-death signal (Linux's `commit_creds`), for a program that dropped
-/// privileges must not be signalled on behalf of the one that started it.
+/// What follows a changed effective id: no parent-death signal any more (Linux's
+/// `commit_creds`), for a program that dropped privileges must not be signalled
+/// on behalf of the one that started it.
 fn landed(slot: usize) {
-    crate::quota::cpu::forget_slot(slot);
     crate::task::linuxstate::set_pdeathsig_of(slot, 0);
 }
 

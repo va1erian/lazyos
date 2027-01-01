@@ -3,8 +3,9 @@
 
 use super::*;
 use crate::fs::vfs::Id;
-use crate::ipc::credentials::{self, Change, Cred, Ids, Whose, CAP_SETUID};
-use crate::ipc::{audit, channels};
+use crate::ipc::credentials::{self, reason, Change, Cred, Ids, Whose, CAP_SETUID};
+use crate::ipc::{audit, channels, handles};
+use crate::quota::{self, Resource};
 use crate::task::signal::{self, SigInfo, SignalError};
 use crate::tests::vfs_client::{with_services, Direct};
 use messenger_generated::os_lazy_identity_v1 as wire;
@@ -13,7 +14,9 @@ const SYS_OPEN: u64 = 2;
 const SYS_ACCESS: u64 = 21;
 const SYS_SETUID: u64 = 105;
 const SYS_SETREUID: u64 = 113;
+const SYS_SETREGID: u64 = 114;
 const SYS_SETRESUID: u64 = 117;
+const SYS_SETRESGID: u64 = 119;
 const SYS_GETRESUID: u64 = 118;
 const SYS_FACCESSAT2: u64 = 439;
 
@@ -68,6 +71,19 @@ pub fn ids_lower_and_return() -> Result<(), String> {
     let eaccess =
         process::linux::dispatch_args_for_test(SYS_FACCESSAT2, (-100i64) as u64, at, 4, 0x200);
     check!(eaccess == EACCES, "AT_EACCESS: {eaccess:#x}");
+    // Every step of the way: a link in a directory only one of the two reads.
+    let (dir, link) = ("/tmp/roots-dir", "/tmp/roots-dir/link");
+    crate::fs::abi_mkdir(Id::ROOT, dir, 0o700).map_err(|error| error.message())?;
+    crate::fs::abi_create(Id::ROOT, "/tmp/open", 0o644).map_err(|error| error.message())?;
+    crate::fs::abi_symlink(Id::ROOT, "/tmp/open", link).map_err(|error| error.message())?;
+    let linked = b"/tmp/roots-dir/link\0".as_ptr() as u64;
+    check!(call(SYS_ACCESS, linked, 4, 0) == 0, "a link: real root");
+    check!(call(SYS_SETRESUID, NONE, 0, NONE) == 0, "return");
+    check!(call(SYS_SETREUID, 65534, 0, 0) == 0, "real nobody");
+    check!(call(SYS_OPEN, linked, 0, 0) < 64, "open as root");
+    let refused = call(SYS_ACCESS, linked, 4, 0);
+    check!(refused == EACCES, "a link: real nobody: {refused:#x}");
+    check!(call(SYS_SETRESUID, 0, 65534, NONE) == 0, "lower");
     // No third user and no capability to fetch one.
     check!(call(SYS_SETUID, 1000, 0, 0) == EPERM, "a user it never had");
     let mut ids = [7u32; 3];
@@ -110,6 +126,7 @@ pub fn ids_rules() -> Result<(), String> {
     // The same three without it.
     credentials::drop_caps(task::current(), CAP_SETUID);
     check!(three(Whose::User) == [6, 7, 8], "{:?}", three(Whose::User));
+    check!(call(SYS_SETUID, 7, 0, 0) == EPERM, "gave up nothing");
     // `setreuid` takes no saved id for the real one, `setresuid` does.
     check!(call(SYS_SETREUID, 8, NONE, 0) == EPERM, "setreuid(8, -1)");
     check!(call(SYS_SETREUID, 7, 6, 0) == 0, "swap");
@@ -152,12 +169,19 @@ pub fn ids_of_others() -> Result<(), String> {
     check!(kill(service, stranger).is_ok(), "its effective user's task");
 
     lower(task::current(), NOBODY)?;
+    let share = task::ThreadShare {
+        files: false,
+        fs: false,
+    };
+    let thread = task::spawn_thread_sharing("ids", process::USER_STACK_TOP, 0, 0, share)
+        .map_err(|error| format!("thread: {error}"))?;
     let child = fork()?;
     let program = service;
     credentials::inherit_program(task::current(), program);
     let back = |slot| credentials::change_ids(slot, Whose::User, Change::One(0));
     check!(back(child).is_ok(), "a fork lost its parent's ids");
     check!(credentials::of(child) == Cred::ROOT, "the fork's caps");
+    check!(back(thread).is_ok(), "a thread lost its maker's ids");
     check!(back(program).is_err(), "a program found the way up");
     credentials::settle(task::current());
     check!(back(task::current()).is_err(), "after settling");
@@ -169,6 +193,7 @@ pub fn ids_of_others() -> Result<(), String> {
 /// `os.lazy.identity.v1`: the same rules, for the caller, and audited.
 pub fn ids_through_messenger() -> Result<(), String> {
     become_task(Cred::ROOT)?;
+    audit::reset();
     let result = with_services(|_| {
         let client = wire::Client::try_connect(Direct).map_err(|_| "connect")?;
         let ids = |real, effective, saved| wire::Ids {
@@ -182,6 +207,7 @@ pub fn ids_through_messenger() -> Result<(), String> {
         check!(group.is_ok(), "group: {group:?}");
         check!(client.set_user(None, Some(NOBODY), None).is_ok(), "lower");
         check!(get()?.user == ids(0, NOBODY, 0), "{:?}", get()?.user);
+        check!(audit::allows() == 0, "an everyday move was recorded");
         check!(get()?.group == ids(0, 5, 0), "{:?}", get()?.group);
         let denials = audit::denials();
         let refused = client.set_user(Some(1000), None, None);
@@ -198,6 +224,11 @@ pub fn ids_through_messenger() -> Result<(), String> {
         check!(now().caps == Cred::ROOT.caps, "caps {:#x}", now().caps);
         let all = Some(1000);
         check!(client.set_user(all, all, all).is_ok(), "give up");
+        let last = audit::recent(1).first().map(|event| event.reason_code);
+        check!(
+            last == Some(reason::IDS_GAVE_UP_ROOT),
+            "audited as {last:?}"
+        );
         check!(client.set_user(None, Some(0), None).is_err(), "regained");
         check!(get()?.user == ids(1000, 1000, 1000), "{:?}", get()?.user);
         Ok(())
@@ -207,7 +238,56 @@ pub fn ids_through_messenger() -> Result<(), String> {
     result
 }
 
-/// Soak: random changes from root and from a plain user, against what must hold
+/// What a task pays for is given back to who paid, whoever it is by then, and
+/// going back and forth does not wipe a user's CPU standing.
+pub fn ids_keep_the_books() -> Result<(), String> {
+    become_task(Cred::ROOT)?;
+    let me = task::current();
+    handles::reset_for_task(me);
+    let held = |uid| quota::usage(uid, Resource::Handles);
+    let before = (held(0), held(NOBODY));
+    let root_again = || {
+        credentials::change_ids(me, Whose::User, Change::Each(None, Some(0), None))
+            .map_err(|error| format!("return: {error:?}"))
+    };
+    let open = || handles::open(handles::HandleKind::Object, handles::rights::ALL, 7);
+    for round in 0..3_000u32 {
+        lower(me, NOBODY)?;
+        let low = open().map_err(|error| error.message())?;
+        let copy = handles::duplicate(low, 0).map_err(|error| error.message())?;
+        root_again()?;
+        let high = open().map_err(|error| error.message())?;
+        let now = (held(0), held(NOBODY));
+        check!(now == (before.0 + 1, before.1 + 2), "{round}: {now:?}");
+        for handle in [low, copy] {
+            handles::close(handle).map_err(|error| error.message())?;
+        }
+        lower(me, NOBODY)?;
+        if round % 2 == 0 {
+            handles::close(high).map_err(|error| error.message())?;
+        } else {
+            handles::reset_for_task(me);
+        }
+        root_again()?;
+        let now = (held(0), held(NOBODY));
+        check!(now == before, "{round}: {before:?} became {now:?}");
+    }
+
+    quota::set_limit(NOBODY, Resource::CpuTicks, 1);
+    lower(me, NOBODY)?;
+    quota::cpu::charge_ticks(me, 5);
+    check!(quota::cpu::over_cap(me), "over its budget");
+    root_again()?;
+    check!(!quota::cpu::over_cap(me), "root is not");
+    lower(me, NOBODY)?;
+    check!(quota::cpu::over_cap(me), "going round wiped it");
+    credentials::set(me, Cred::ROOT);
+    quota::reset();
+    Ok(())
+}
+
+/// Soak: random changes of user and group from root and from a plain user,
+/// against what must hold
 /// whatever the order: no id from nowhere, no capability beyond the first, none
 /// while the effective user is not root, and nothing back once root is gone.
 pub fn ids_soak() -> Result<(), String> {
@@ -236,7 +316,7 @@ pub fn ids_soak() -> Result<(), String> {
                 0 => NONE,
                 1 | 2 => 0,
                 3 => 1000,
-                _ => 2000,
+                _ => 2000 + next() % 2,
             };
             let (a, b, c) = (pick(), pick(), pick());
             let before = (now(), three(Whose::User));
@@ -258,6 +338,23 @@ pub fn ids_soak() -> Result<(), String> {
             let want = if cred.uid == 0 { caps } else { 0 };
             check!(cred.caps == want, "{} caps", at());
             check!(root || ids == [1000; 3], "{} a plain user moved", at());
+            // Groups: any while there is the capability, else among one's own.
+            let groups = three(Whose::Group);
+            let group = [SYS_SETREGID, SYS_SETRESGID][(c % 2) as usize];
+            let got = call(group, a, b, c);
+            let after = three(Whose::Group);
+            check!(
+                now().caps == cred.caps && three(Whose::User) == ids,
+                "{} user",
+                at()
+            );
+            check!(
+                got == 0 || after == groups,
+                "{} group refused, yet changed",
+                at()
+            );
+            let foreign = after.iter().any(|id| !groups.contains(id));
+            check!(cred.caps != 0 || !foreign, "{} group {after:?}", at());
             returned += u32::from(before.0.uid != 0 && cred.uid == 0);
             gave_up += u32::from(had_root && !has_root);
             had_root = has_root;

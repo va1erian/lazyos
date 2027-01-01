@@ -8,7 +8,8 @@ use crate::fs::vfs::{self, FileKind, FsError, Id, Last};
 
 use super::attr::AT_EMPTY_PATH;
 use super::cwd::{
-    dirfd_arg, last_of, names_dot, read_path, resolve_at, user_path, AT_FDCWD, AT_SYMLINK_NOFOLLOW,
+    dirfd_arg, last_of, names_dot, read_path, resolve_at, user_path, user_path_as, AT_FDCWD,
+    AT_SYMLINK_NOFOLLOW,
 };
 use super::errno::{err, fs_err, EINVAL, ENOENT};
 use super::path::synthetic_meta;
@@ -157,8 +158,7 @@ pub(super) fn sys_faccessat(dirfd: u64, path: u64, mode: u64) -> u64 {
 }
 
 /// `faccessat2(dirfd, path, mode, flags)`. `AT_EACCESS` asks about the
-/// effective ids, the others about the real ones (the links on the way are
-/// followed with the effective ids in both); `AT_SYMLINK_NOFOLLOW` asks about a link itself, whose
+/// effective ids, the others about the real ones, every step of the way; `AT_SYMLINK_NOFOLLOW` asks about a link itself, whose
 /// mode refuses nobody.
 pub(super) fn sys_faccessat2(dirfd: u64, path: u64, mode: u64, flags: u64) -> u64 {
     if mode & !0o7 != 0 || flags & !(AT_SYMLINK_NOFOLLOW | AT_EACCESS | AT_EMPTY_PATH) != 0 {
@@ -217,14 +217,14 @@ fn access_fd(id: Id, dirfd: u64, mask: u8) -> u64 {
 }
 
 fn access_at(dirfd: u64, path: u64, mode: u64, flags: u64) -> u64 {
-    let last = last_of(flags);
-    let path = match user_path(dirfd, path, last) {
+    let (id, last) = (asker(flags), last_of(flags));
+    let path = match user_path_as(id, dirfd, path, last) {
         Ok(path) => path,
         Err(code) => return code,
     };
     let mut kept_link = false;
     if last == Last::Keep {
-        match crate::fs::abi_stat(Id::current(), &path) {
+        match crate::fs::abi_stat(id, &path) {
             Ok(meta) => kept_link = meta.kind == FileKind::Symlink,
             // Made up, or missing: `check_path` tells.
             Err(FsError::NotFound) => {}
@@ -233,7 +233,7 @@ fn access_at(dirfd: u64, path: u64, mode: u64, flags: u64) -> u64 {
         }
     }
     let mask = if kept_link { 0 } else { (mode & 0o7) as u8 };
-    match check_path(asker(flags), &path, mask) {
+    match check_path(id, &path, mask) {
         Ok(()) => 0,
         Err(error) => fs_err(error),
     }

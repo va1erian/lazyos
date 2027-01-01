@@ -50,9 +50,16 @@ is judged by the real and saved user of the task it is sent to.
    lowered itself to `nobody` for one file could be killed by any `nobody`
    program.
 
-Each change and each refusal is one audit record (`os.cred.`); a call that
-changes nothing is neither. A changed effective id clears the parent-death
+Refusals and lasting changes go into the audit ring (`os.cred.`), with a reason
+that tells giving up user 0 from other changes. Lowering and returning do only
+while calls are traced: a server that does both around every request would push
+the refusals out of the ring. A changed effective id clears the parent-death
 signal, as on Linux.
+
+What a task holds is paid for by the user it was when it took it, and given back
+to that user: memory, descriptors, channels and Messenger handles each remember
+who. CPU time is booked to whoever the task is, and moving between two users does
+not clear either one's standing.
 
 An app label changes nothing here: a labelled app holds no capability and has one
 user, so it has nowhere to go.

@@ -98,8 +98,9 @@ fn wanted(have: Ids, change: Change, privileged: bool) -> Option<Ids> {
             effective: id,
             saved: id,
         },
-        // Linux's `setuid` takes the real or the saved id, and the effective
-        // one is where the task is already.
+        // Not the effective id, if that is neither: `setuid` must not seem to
+        // have given up ids it left.
+        Change::One(id) if id != have.real && id != have.saved => return None,
         Change::One(id) => Ids {
             effective: id,
             ..have
@@ -172,22 +173,52 @@ fn apply(
     Ok(true)
 }
 
-/// Change the ids of the task in `slot`, as that task. A change and a refusal
-/// are audited like any stamp; a call that changes nothing is neither.
+/// The audit reason for a user's or group's ids going from `have` to `want`,
+/// and whether it is an everyday move: a server that lowers itself around each
+/// request must not push the refusals out of the ring.
+fn judged(whose: Whose, have: Ids, want: Ids) -> (u32, bool) {
+    let root = whose == Whose::User && have.has(0);
+    let among = [want.real, want.effective, want.saved]
+        .iter()
+        .all(|id| have.has(*id));
+    if root && !want.has(0) {
+        (reason::IDS_GAVE_UP_ROOT, false)
+    } else if root && have.effective != 0 && want.effective == 0 {
+        (reason::IDS_RETURNED, true)
+    } else if root || (want.real, want.saved) == (have.real, have.saved) || among {
+        (reason::IDS_MOVED, true)
+    } else {
+        (reason::IDS_CHANGED, false)
+    }
+}
+
+/// Change the ids of the task in `slot`, as that task. A refusal and a lasting
+/// change are audited like any stamp, an everyday move only while tracing.
 pub fn change_ids(slot: usize, whose: Whose, change: Change) -> Result<(), TransitionError> {
     let (before, after, verdict) = {
         let mut table = CREDS.lock();
         let entry = table.get_mut(slot).ok_or(TransitionError::BadTarget)?;
-        let before = entry.0;
+        let before = *entry;
         let verdict = apply(entry, whose, change);
-        (before, entry.0, verdict)
+        (before, *entry, verdict)
     };
-    if verdict == Ok(false) {
-        return Ok(());
+    let (code, everyday) = match verdict {
+        Ok(false) => return Ok(()),
+        Ok(true) => judged(
+            whose,
+            ids_in(&before.0, &before.1, whose),
+            ids_in(&after.0, &after.1, whose),
+        ),
+        Err(error) => (error.reason_code(), false),
+    };
+    if !everyday || audit::trace() {
+        record_stamp(slot, slot, &before.0, verdict.is_ok(), code);
     }
-    record_stamp(slot, slot, &before, verdict.err());
     verdict?;
-    if (before.uid, before.gid) != (after.uid, after.gid) {
+    if before.0.uid != after.0.uid {
+        crate::quota::cpu::moved(slot, after.0.uid);
+    }
+    if (before.0.uid, before.0.gid) != (after.0.uid, after.0.gid) {
         landed(slot);
     }
     Ok(())
@@ -215,8 +246,17 @@ pub fn same_user(sender: usize, victim: usize) -> bool {
 /// it starts (`execve`) must not find a way up that the program before it kept
 /// for itself: Linux would leave it the real id.
 pub fn settle(slot: usize) {
-    if let Some((cred, held)) = CREDS.lock().get_mut(slot) {
+    let settled = {
+        let mut table = CREDS.lock();
+        let Some((cred, held)) = table.get_mut(slot) else {
+            return;
+        };
+        let root = ids_in(cred, held, Whose::User).has(0);
         *held = Held::nothing(cred);
+        (root && cred.uid != 0).then_some(*cred)
+    };
+    if let Some(cred) = settled {
+        record_stamp(slot, slot, &cred, true, reason::IDS_GAVE_UP_ROOT);
     }
 }
 

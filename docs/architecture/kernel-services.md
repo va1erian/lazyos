@@ -58,9 +58,10 @@ service is the standard error field with a Linux errno.
 * **A task that serves a disk gets `EAGAIN`** while another task waits in a
   filesystem, as from the native file calls: it could be waiting for itself.
 * **Labels.** An app needs the interface in its manifest. A confined label also
-  has its file rules asked about every path. Developer tools may call it
-  (`tools/devtool/reviewed_interfaces.txt`): it opens nothing their file calls
-  do not.
+  has its file rules asked about every path. Developer tools may call
+  `os.lazy.vfs.v1` (`tools/devtool/reviewed_interfaces.txt`), which opens nothing
+  their file calls do not, and are denied `os.lazy.identity.v1`
+  (`devtool::DENY`).
 
 ## Adding one
 

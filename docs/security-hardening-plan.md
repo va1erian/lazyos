@@ -148,7 +148,7 @@ passes.
 ## 8. Deliberately skipped
 
 A policy language and hot reload, mount namespaces, syscall allowlists,
-setuid binaries, a real/effective/saved uid split, kernel supplementary groups
-and signed bundles.
+setuid binaries, kernel supplementary groups and signed bundles. (Saved ids, once
+on this list, came later: [`architecture/identity.md`](architecture/identity.md).)
 
 Order of the open work: phases 1, 2, 4, 5, one PR each.

@@ -135,8 +135,8 @@ pub struct Deny {
 }
 
 /// The deny list (a draft for review, `docs/devtool-packages-plan.md`
-/// section 3): eight entries, so a plain tool compiles to eight denies and
-/// the allow-all (nine rules); `network = ["outbound"]` removes three (the
+/// section 3): eleven entries, so a plain tool compiles to eleven denies and
+/// the allow-all (twelve rules); `network = ["outbound"]` removes three (the
 /// socket service, the stack's name lookups and ping, and the file-server
 /// mounts), `develop = true` one, and a shell tool (`shell = true`) drops the
 /// three credential entries (`UnlessShell`). Every name must exist in

@@ -69,6 +69,18 @@ pub fn forget_slot(slot: usize) {
     }
 }
 
+/// The task in `slot` is `uid` from now on, which may have had it before: its
+/// standing is that user's, and ticks not booked yet stay. Going back and forth
+/// between two users gains nothing.
+pub fn moved(slot: usize, uid: u32) {
+    let index = Resource::CpuTicks.index();
+    let mut quotas = QUOTAS.lock();
+    let entry = entry_for(&mut quotas, uid);
+    if let Some(over) = OVER.get(slot) {
+        over.store(entry.usage[index] > entry.limits[index], Ordering::Relaxed);
+    }
+}
+
 /// Clear every slot's state (part of [`super::reset`]).
 pub(super) fn reset() {
     for slot in 0..MAX_TASKS {
