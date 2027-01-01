@@ -56,7 +56,7 @@
 //! # Locking
 //!
 //! `QUOTAS` is a leaf lock: no path takes it and then another kernel lock.
-//! [`charge_for_slot`]/[`release_for_slot`] read the slot's stamped uid first
+//! [`charge_for_slot`]/[`release_for_slot`] read the slot's payer first
 //! (`CREDS` -> `QUOTAS`), so the documented order is credentials, then quotas.
 //! Callers that already hold a registry lock (channels, shared buffers) take
 //! `QUOTAS` last, which is consistent with its leaf position.

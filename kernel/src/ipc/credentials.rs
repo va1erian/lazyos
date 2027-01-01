@@ -244,6 +244,20 @@ pub fn try_of(slot: usize) -> Option<Cred> {
     Some(table.get(slot).map_or(Cred::ROOT, |entry| entry.0))
 }
 
+/// The user whose quotas the task in `slot` uses up: its home uid ([`ids`]),
+/// which lowering for a while does not change. Charges and releases must ask
+/// for this and never for the effective uid, or a program that lowers itself
+/// between the two would leave one user paying for another.
+pub fn payer_of(slot: usize) -> u32 {
+    entry_of(slot).1.payer()
+}
+
+/// [`payer_of`] without waiting, like [`try_of`].
+pub fn try_payer_of(slot: usize) -> Option<u32> {
+    let table = CREDS.try_lock()?;
+    Some(table.get(slot).map_or(0, |entry| entry.1.payer()))
+}
+
 /// Replace `slot`'s credentials. `Kernel-only`: profiles (init/messengerd) and
 /// the elevation service call this; nothing reachable from a syscall or parcel
 /// does. Out-of-range slots are ignored. The task has nothing to come back to

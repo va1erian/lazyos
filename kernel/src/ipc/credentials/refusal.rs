@@ -16,15 +16,15 @@ pub mod reason {
     /// A labelled task's spawn into a `dev:` label its rules do not allow, or
     /// one that holds no approved rule set (`ipc::devspawn`).
     pub const TRANSITION_DEV_NOT_ALLOWED: u32 = 6;
-    /// A task changed its own ids and may still come back. Recorded only while
-    /// tracing.
+    /// A task changed its own ids and kept the one it started with to come back
+    /// to. Recorded only while allowed calls are traced.
     pub const IDS_MOVED: u32 = 7;
-    /// A task took back user 0, and its capabilities, as the effective one.
-    /// Recorded only while tracing.
+    /// The same, back to user 0 and its capabilities.
     pub const IDS_RETURNED: u32 = 8;
-    /// A task changed its own ids to others, for good.
+    /// A task left the user or the group it started with for good, by asking or
+    /// by starting a program while lowered.
     pub const IDS_CHANGED: u32 = 9;
-    /// A task gave up user 0, by asking or by starting a program.
+    /// The same, when the user it left is 0.
     pub const IDS_GAVE_UP_ROOT: u32 = 10;
 }
 

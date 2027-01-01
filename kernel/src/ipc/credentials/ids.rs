@@ -11,6 +11,9 @@
 //!   task that has it can keep it,
 //! * an effective uid that leaves 0 puts the capability bits away; one that
 //!   returns to 0 gets back what was put away, never more,
+//! * the id a task started with is its *home* for as long as it is one of the
+//!   three: that user pays for what the task uses ([`super::payer_of`]), and
+//!   leaving it is the lasting change that the audit ring always gets,
 //! * once no id is 0 the bits are gone for good, as is everything held when
 //!   another stamp ([`super::set`]) lands on the slot or the task starts a
 //!   program ([`settle`], [`inherit_program`]).
@@ -36,6 +39,8 @@ impl Ids {
 pub(super) struct Held {
     real: (u32, u32),
     saved: (u32, u32),
+    /// One of the three each, always: where the task is coming back to.
+    home: (u32, u32),
     /// Capability bits put away while the effective uid is not 0.
     caps: u32,
 }
@@ -46,8 +51,13 @@ impl Held {
         Held {
             real: (cred.uid, cred.gid),
             saved: (cred.uid, cred.gid),
+            home: (cred.uid, cred.gid),
             caps: 0,
         }
+    }
+
+    pub(super) fn payer(&self) -> u32 {
+        self.home.0
     }
 
     pub(super) fn drop_caps(&mut self, caps: u32) {
@@ -155,11 +165,17 @@ fn apply(
             held.real.1 = want.real;
             held.saved.1 = want.saved;
             cred.gid = want.effective;
+            if !want.has(held.home.1) {
+                held.home.1 = want.effective;
+            }
         }
         Whose::User => {
             held.real.0 = want.real;
             held.saved.0 = want.saved;
             cred.uid = want.effective;
+            if !want.has(held.home.0) {
+                held.home.0 = want.effective;
+            }
             if have.has(0) && !want.has(0) {
                 cred.caps = 0;
                 held.caps = 0;
@@ -173,22 +189,23 @@ fn apply(
     Ok(true)
 }
 
-/// The audit reason for a user's or group's ids going from `have` to `want`,
-/// and whether it is an everyday move: a server that lowers itself around each
-/// request must not push the refusals out of the ring.
-fn judged(whose: Whose, have: Ids, want: Ids) -> (u32, bool) {
-    let root = whose == Whose::User && have.has(0);
-    let among = [want.real, want.effective, want.saved]
-        .iter()
-        .all(|id| have.has(*id));
-    if root && !want.has(0) {
-        (reason::IDS_GAVE_UP_ROOT, false)
-    } else if root && have.effective != 0 && want.effective == 0 {
+/// The audit reason for a change from `before` to `after`, and whether it is an
+/// everyday one, which leaves the task its home: a server that lowers itself
+/// around each request must not push the refusals out of the ring.
+fn judged(before: &(Cred, Held), after: &(Cred, Held)) -> (u32, bool) {
+    let (left, now) = (before.1.home, after.1.home);
+    if left != now {
+        let root = left.0 == 0 && now.0 != 0;
+        let code = if root {
+            reason::IDS_GAVE_UP_ROOT
+        } else {
+            reason::IDS_CHANGED
+        };
+        (code, false)
+    } else if before.0.uid != 0 && after.0.uid == 0 {
         (reason::IDS_RETURNED, true)
-    } else if root || (want.real, want.saved) == (have.real, have.saved) || among {
-        (reason::IDS_MOVED, true)
     } else {
-        (reason::IDS_CHANGED, false)
+        (reason::IDS_MOVED, true)
     }
 }
 
@@ -204,19 +221,15 @@ pub fn change_ids(slot: usize, whose: Whose, change: Change) -> Result<(), Trans
     };
     let (code, everyday) = match verdict {
         Ok(false) => return Ok(()),
-        Ok(true) => judged(
-            whose,
-            ids_in(&before.0, &before.1, whose),
-            ids_in(&after.0, &after.1, whose),
-        ),
+        Ok(true) => judged(&before, &after),
         Err(error) => (error.reason_code(), false),
     };
     if !everyday || audit::trace() {
         record_stamp(slot, slot, &before.0, verdict.is_ok(), code);
     }
     verdict?;
-    if before.0.uid != after.0.uid {
-        crate::quota::cpu::moved(slot, after.0.uid);
+    if before.1.payer() != after.1.payer() {
+        crate::quota::cpu::forget_slot(slot);
     }
     if (before.0.uid, before.0.gid) != (after.0.uid, after.0.gid) {
         landed(slot);
@@ -246,22 +259,34 @@ pub fn same_user(sender: usize, victim: usize) -> bool {
 /// it starts (`execve`) must not find a way up that the program before it kept
 /// for itself: Linux would leave it the real id.
 pub fn settle(slot: usize) {
-    let settled = {
+    let (before, after) = {
         let mut table = CREDS.lock();
-        let Some((cred, held)) = table.get_mut(slot) else {
+        let Some(entry) = table.get_mut(slot) else {
             return;
         };
-        let root = ids_in(cred, held, Whose::User).has(0);
-        *held = Held::nothing(cred);
-        (root && cred.uid != 0).then_some(*cred)
+        let before = *entry;
+        entry.1 = Held::nothing(&entry.0);
+        (before, *entry)
     };
-    if let Some(cred) = settled {
-        record_stamp(slot, slot, &cred, true, reason::IDS_GAVE_UP_ROOT);
-    }
+    record_settled(slot, slot, &before, &after);
 }
 
 /// [`super::inherit`] for a child that starts as a program of its own rather
 /// than as a copy of its parent: it gets the effective identity alone.
 pub fn inherit_program(parent_slot: usize, child_slot: usize) {
-    set(child_slot, of(parent_slot));
+    let parent = entry_of(parent_slot);
+    set(child_slot, parent.0);
+    let child = (parent.0, Held::nothing(&parent.0));
+    record_settled(parent_slot, child_slot, &parent, &child);
+}
+
+/// Record that the program in `target` starts without the home its maker has.
+fn record_settled(actor: usize, target: usize, before: &(Cred, Held), after: &(Cred, Held)) {
+    let (code, everyday) = judged(before, after);
+    if !everyday {
+        if actor == target {
+            crate::quota::cpu::forget_slot(target);
+        }
+        record_stamp(actor, target, &before.0, true, code);
+    }
 }

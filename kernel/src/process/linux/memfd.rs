@@ -53,7 +53,7 @@ pub(super) fn sys_memfd_create(name: u64, flags: u64) -> u64 {
         Err(CStrError::Fault) => return err(EFAULT),
         Err(CStrError::Unterminated) => return err(EINVAL),
     };
-    let uid = crate::ipc::credentials::of(task::current()).uid;
+    let uid = crate::ipc::credentials::payer_of(task::current());
     let Some(mem) = Memfd::new(&name, uid) else {
         return err(ENOMEM);
     };

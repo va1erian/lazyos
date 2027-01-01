@@ -112,8 +112,7 @@ impl Error {
 }
 
 /// An occupied slot. The user who paid for it gets the charge back, whoever
-/// the task is by then: a task may change its user and come back
-/// (`credentials::change_ids`).
+/// pays for the task by then.
 #[derive(Clone, Copy)]
 struct Held {
     entry: HandleEntry,
@@ -210,10 +209,10 @@ fn with_table<R>(f: impl FnOnce(&mut Table) -> R) -> Result<R, Error> {
     Ok(f(table))
 }
 
-/// Charge one handle to the user `slot` is now (issue #103), mapping a quota
+/// Charge one handle to the user who pays for `slot` (issue #103), mapping a quota
 /// refusal onto the handle-table vocabulary; who paid.
 fn charge_handle(slot: usize) -> Result<u32, Error> {
-    let payer = crate::ipc::credentials::of(slot).uid;
+    let payer = crate::ipc::credentials::payer_of(slot);
     quota::charge(payer, Resource::Handles, 1).map_err(|_| Error::Quota)?;
     Ok(payer)
 }
@@ -223,7 +222,7 @@ fn release_handle(payer: u32) {
     quota::release(payer, Resource::Handles, 1);
 }
 
-/// Put what `add` makes, paid for by the user `slot` is now, in its table.
+/// Put what `add` makes, paid for, in `slot`'s table.
 ///
 /// The per-process [`MAX_HANDLES`] check stays the first line inside the table;
 /// the per-uid aggregate (issue #103) is charged here, so two tasks of the same

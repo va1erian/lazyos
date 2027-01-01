@@ -268,7 +268,7 @@ fn note_channel_quota(owner: usize) {
         }
         tracefmt::Charge::Allow => {}
     }
-    let uid = credentials::of(owner).uid;
+    let uid = credentials::payer_of(owner);
     crate::trace::line!(
         tracefmt::Channel::Msg,
         "QUOTA:CHANNELS uid={uid} slot={owner} held={} limit={}",

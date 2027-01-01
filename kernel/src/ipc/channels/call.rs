@@ -264,7 +264,7 @@ pub fn reply_owned(txn_id: u64, parcel_bytes: Vec<u8>) -> Result<(), Error> {
         // collects can hold only its quota of them. One over the quota ends
         // the call instead (the caller is told it timed out) and the replier
         // is told why.
-        let uid = credentials::of(caller).uid;
+        let uid = credentials::payer_of(caller);
         let bytes = parcel_bytes.len() as u64;
         let refusal = match quota::charge(uid, Resource::QueueBytes, bytes) {
             Ok(()) => {

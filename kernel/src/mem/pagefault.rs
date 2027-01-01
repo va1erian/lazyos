@@ -183,12 +183,12 @@ pub fn demand_resolve(space: AddressSpace, va: u64, fault: Fault) -> Resolve {
 }
 
 /// Charge `bytes` (a page and the table frames it needs) to the user-memory
-/// quota of the uid running the fault, recorded against `space` so that the
+/// quota of the user who pays for the running task, recorded against `space` so that the
 /// space's teardown gives them back. The uid, or `None` when it is at its
 /// quota (the denial is counted in its ledger; the process dies with the
 /// report of `mem::oom`). Allocates nothing that can fail the fault.
 fn charge_reserved(space: AddressSpace, bytes: u64) -> Option<u32> {
-    let uid = crate::ipc::credentials::of(crate::task::current()).uid;
+    let uid = crate::ipc::credentials::payer_of(crate::task::current());
     crate::quota::charge_space(uid, space, bytes)
         .ok()
         .map(|()| uid)

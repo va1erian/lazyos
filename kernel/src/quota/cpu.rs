@@ -38,7 +38,7 @@ pub fn charge_ticks(slot: usize, ticks: u64) {
     if ticks == 0 {
         return;
     }
-    let Some(cred) = crate::ipc::credentials::try_of(slot) else {
+    let Some(uid) = crate::ipc::credentials::try_payer_of(slot) else {
         pending.fetch_add(ticks, Ordering::Relaxed);
         return;
     };
@@ -46,7 +46,7 @@ pub fn charge_ticks(slot: usize, ticks: u64) {
         pending.fetch_add(ticks, Ordering::Relaxed);
         return;
     };
-    let entry = entry_for(&mut quotas, cred.uid);
+    let entry = entry_for(&mut quotas, uid);
     let index = Resource::CpuTicks.index();
     entry.usage[index] = entry.usage[index].saturating_add(ticks);
     entry.peak[index] = entry.peak[index].max(entry.usage[index]);
@@ -66,18 +66,6 @@ pub fn forget_slot(slot: usize) {
     if let (Some(pending), Some(over)) = (PENDING.get(slot), OVER.get(slot)) {
         pending.store(0, Ordering::Relaxed);
         over.store(false, Ordering::Relaxed);
-    }
-}
-
-/// The task in `slot` is `uid` from now on, which may have had it before: its
-/// standing is that user's, and ticks not booked yet stay. Going back and forth
-/// between two users gains nothing.
-pub fn moved(slot: usize, uid: u32) {
-    let index = Resource::CpuTicks.index();
-    let mut quotas = QUOTAS.lock();
-    let entry = entry_for(&mut quotas, uid);
-    if let Some(over) = OVER.get(slot) {
-        over.store(entry.usage[index] > entry.limits[index], Ordering::Relaxed);
     }
 }
 

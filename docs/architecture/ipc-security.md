@@ -70,7 +70,10 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
   the one asked for.
   Transition records use `AUDIT_INTERFACE = "os.cred."` / `AUDIT_METHOD_SET` with
   `reason` codes for allowed, not-privileged, widening, bad target and
-  label-locked.
+  label-locked. A task's change of its own ids has codes of its own, 7 to 10: an
+  everyday move and a return to user 0 (both only while allowed calls are
+  traced), a lasting change, and giving up user 0
+  ([identity.md](identity.md)).
 - **Labels.** `label_id` names an interned string (`labels.rs`): at most 160
   bytes, one of `app:<reverse.dns.name>` (an installed app),
   `system:<name>` (a platform service), `dev:<reverse.dns.name>` (an app run
