@@ -243,9 +243,7 @@ pub fn change_ids(slot: usize, whose: Whose, change: Change) -> Result<(), Trans
 /// The task in `slot` got other ids. If it goes on for its finished leader, that
 /// one gets them too: a signal to the pid is judged by the leader's.
 pub(super) fn hand_on(slot: usize) {
-    if let Some(leader) = crate::task::family::led_by(slot) {
-        super::inherit(slot, leader);
-    }
+    crate::task::family::with_led_by(slot, |leader| super::inherit(slot, leader));
 }
 
 /// The ids of the task in `slot`.

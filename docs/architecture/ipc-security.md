@@ -46,7 +46,13 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
   `CAP_SETUID`, the request may never widen privilege (uid 0 only by root, caps
   only downward), the target must be the actor or a live task, and the kernel
   task may only restamp itself. `check` validates a spawn before the task exists;
-  `read` lets a task read its own identity, or another's with `CAP_SETUID`.
+  `read` lets a task read its own identity, or another's with `CAP_SETUID`. For
+  both, a pid whose leader has ended names the thread the process goes on as.
+  A stamp is judged first and written after; the hold of the credentials' lock
+  that writes compares the label again and refuses with `LabelLocked` if it
+  changed meanwhile, so a stamp never gives a task back the label its `execve`
+  has just narrowed. For a stamp on oneself it compares the whole identity, so it
+  does not undo another task's stamp either.
   A service never reads its caller's slot: it reads the credentials stamped on
   the message (`RECV_SENDER_ID`, [ipc-fabric.md](ipc-fabric.md)).
 - **The stamped caller header** (issue #446). When a message is *queued*
@@ -71,7 +77,9 @@ audit ring, and per-uid quotas. Spec: [security-model.md](../security-model.md).
   the one asked for.
   Transition records use `AUDIT_INTERFACE = "os.cred."` / `AUDIT_METHOD_SET` with
   `reason` codes for allowed, not-privileged, widening, bad target and
-  label-locked. A task's change of its own ids has codes of its own, 7 to 10: an
+  label-locked. `txn_id` names the target; for a stamp a thread puts on itself
+  that is its process's pid, and `actor_slot` the thread. A task's change of its
+  own ids has codes of its own, 7 to 10: an
   everyday move and a return to user 0 (both only while allowed calls are
   traced), a lasting change, and giving up user 0
   ([identity.md](identity.md)).

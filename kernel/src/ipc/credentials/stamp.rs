@@ -1,11 +1,11 @@
 //! The gate for stamping a task: who may, what may change, and the record of it.
 
 use super::{
-    check_stamp, ids, of, reason, set, Cred, LabelStamp, TransitionError, AUDIT_INTERFACE,
+    ids, judge, of, reason, set_if, Cred, LabelStamp, TransitionError, AUDIT_INTERFACE,
     AUDIT_METHOD_SET,
 };
 use crate::ipc::audit::{self, AuditEvent};
-use crate::task::MAX_TASKS;
+use crate::task::{family, MAX_TASKS};
 
 /// Whether `target` names the actor or a live task.
 ///
@@ -29,8 +29,9 @@ pub(super) fn target_ok(actor_slot: usize, target_slot: usize) -> Result<(), Tra
 /// This is the one userspace-reachable credential write: login sets a freshly
 /// spawned shell before it can run, and the elevation service stamps children.
 /// Returns the applied credential. Out-of-range or dead targets, missing
-/// [`CAP_SETUID`], and any widening request are refused with the matching
-/// [`TransitionError`]; all three are recorded in the audit ring.
+/// [`CAP_SETUID`], any widening request, and a target whose label (for oneself:
+/// whole identity) changed while the request was judged are refused with the
+/// matching [`TransitionError`]; all of them are recorded in the audit ring.
 pub fn transition(
     actor_slot: usize,
     target_slot: usize,
@@ -38,11 +39,10 @@ pub fn transition(
 ) -> Result<Cred, TransitionError> {
     // A process that went on as another thread is that one. The label to keep
     // is its too: its `execve` may have taken a narrower one.
-    let landing = crate::task::family::running_as(target_slot);
     let label = LabelStamp::Keep {
-        current: of(landing).label_id,
+        current: of(family::running_as(target_slot)).label_id,
     };
-    land(actor_slot, (target_slot, landing), requested, label)
+    land(actor_slot, target_slot, requested, label, Lands::OnProcess)
 }
 
 /// [`transition`] with an explicit label rule: the labelled-spawn path stamps
@@ -53,33 +53,44 @@ pub fn transition_with(
     requested: Cred,
     label: LabelStamp,
 ) -> Result<Cred, TransitionError> {
-    land(actor_slot, (target_slot, target_slot), requested, label)
+    land(actor_slot, target_slot, requested, label, Lands::OnTask)
+}
+
+/// Which task a stamp asked for a target is written to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lands {
+    /// The target itself: a new child, or the task that stamps itself.
+    OnTask,
+    /// The thread the target goes on as, if it is an ended leader.
+    OnProcess,
 }
 
 /// The stamp itself: asked for the task `target_slot` (the audit record's),
-/// written to `landing`.
+/// written where `lands` says.
 fn land(
     actor_slot: usize,
-    (target_slot, landing): (usize, usize),
+    target_slot: usize,
     requested: Cred,
     label: LabelStamp,
+    lands: Lands,
 ) -> Result<Cred, TransitionError> {
-    let verdict =
-        check_stamp(actor_slot, label, requested).and_then(|()| target_ok(actor_slot, target_slot));
+    // Read once: what is judged, recorded and compared again is one identity.
+    let actor = of(actor_slot);
+    let label_id = match label {
+        LabelStamp::Keep { current } => current,
+        _ => of(target_slot).label_id,
+    };
+    let stands =
+        |slot: usize, now: &Cred| now.label_id == label_id && (slot != actor_slot || *now == actor);
+    let verdict = judge(&actor, label, requested)
+        .and_then(|()| target_ok(actor_slot, target_slot))
+        .and_then(|()| write(target_slot, lands, requested, stands));
     let code = match verdict {
-        Ok(()) => reason::TRANSITION_ALLOWED,
+        Ok(_) => reason::TRANSITION_ALLOWED,
         Err(error) => error.reason_code(),
     };
-    record_stamp(
-        actor_slot,
-        target_slot,
-        &of(actor_slot),
-        verdict.is_ok(),
-        code,
-    );
-    verdict?;
-    let before = of(landing);
-    set(landing, requested);
+    record_stamp(actor_slot, target_slot, &actor, verdict.is_ok(), code);
+    let (landing, before) = verdict?;
     if before.uid != requested.uid || before.gid != requested.gid {
         landed(landing);
     }
@@ -87,7 +98,64 @@ fn land(
     Ok(requested)
 }
 
-/// Put a stamp, or its refusal, in the audit ring under `actor`.
+/// Write a judged stamp; the slot it landed on and the identity it replaced.
+///
+/// The verdict was reached without a lock, so what it rests on must still be so
+/// (`stands`) in the hold that writes. That is the target's label: an `execve`
+/// on another CPU may have taken a narrower one, which the stamp must not undo.
+/// For a stamp on oneself it is the whole identity: another task's stamp may
+/// have lowered it, and must not be undone either. For a process the task
+/// table is held too (table, then credentials), so it cannot go on as another
+/// thread meanwhile either.
+fn write(
+    target_slot: usize,
+    lands: Lands,
+    requested: Cred,
+    stands: impl Fn(usize, &Cred) -> bool,
+) -> Result<(usize, Cred), TransitionError> {
+    #[cfg(lazyos_tests)]
+    before_write::run(target_slot);
+    let put = |slot| {
+        let before = set_if(slot, |now| stands(slot, now), requested)?;
+        Some((slot, before))
+    };
+    match lands {
+        Lands::OnTask => put(target_slot),
+        Lands::OnProcess => family::with_running_as(target_slot, put),
+    }
+    .ok_or(TransitionError::LabelLocked)
+}
+
+/// Test hook: run a function between a stamp's verdict and its write, where
+/// another CPU could come in. The suite has no other way to be there.
+#[cfg(lazyos_tests)]
+pub mod before_write {
+    use crate::sync::lock::Lock;
+
+    static HOOK: Lock<Option<fn(usize)>> = Lock::new("stamp-hook", None);
+
+    /// Call `hook` with the target's slot in the next stamp that is allowed,
+    /// that one alone.
+    pub fn once(hook: fn(usize)) {
+        *HOOK.lock() = Some(hook);
+    }
+
+    /// Take back a hook no stamp has run; whether there was one.
+    pub fn clear() -> bool {
+        HOOK.lock().take().is_some()
+    }
+
+    pub(super) fn run(target_slot: usize) {
+        // Taken first: the hook may stamp too.
+        let hook = HOOK.lock().take();
+        if let Some(hook) = hook {
+            hook(target_slot);
+        }
+    }
+}
+
+/// Put a stamp, or its refusal, in the audit ring under `actor`. Takes the task
+/// table for a stamp on oneself.
 pub(super) fn record_stamp(
     actor_slot: usize,
     target_slot: usize,
@@ -95,6 +163,14 @@ pub(super) fn record_stamp(
     allow: bool,
     reason_code: u32,
 ) {
+    // The target slot is the correlation id: `messengerctl why` style tools
+    // can trace "who stamped this process". A thread that stamps itself is found
+    // by its process's pid; `actor_slot` says which thread it was.
+    let txn_id = if target_slot == actor_slot {
+        family::process_of(target_slot)
+    } else {
+        target_slot
+    };
     audit::record(AuditEvent {
         ticks: crate::task::ticks(),
         actor_slot,
@@ -104,9 +180,7 @@ pub(super) fn record_stamp(
         method: AUDIT_METHOD_SET,
         allow,
         reason_code,
-        // The target slot is the correlation id: `messengerctl why` style tools
-        // can trace "who stamped this process".
-        txn_id: target_slot as u64,
+        txn_id: txn_id as u64,
     });
 }
 

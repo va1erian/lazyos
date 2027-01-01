@@ -11,7 +11,8 @@ pub mod reason {
     /// The target slot does not name the actor or a live task.
     pub const TRANSITION_BAD_TARGET: u32 = 4;
     /// The request would change a label a task already carries, or set one
-    /// anywhere but on a child being created.
+    /// anywhere but on a child being created. Also when the label, or a task's
+    /// own identity, changed while its stamp was judged.
     pub const TRANSITION_LABEL_LOCKED: u32 = 5;
     /// A labelled task's spawn into a `dev:` label its rules do not allow, or
     /// one that holds no approved rule set (`ipc::devspawn`).

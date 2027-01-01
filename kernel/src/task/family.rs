@@ -49,7 +49,15 @@ pub(super) fn first_thread(tasks: &[Option<Task>; MAX_TASKS], pid: usize) -> usi
 
 /// [`first_thread`] of process `pid`; the slot itself for any other.
 pub fn running_as(pid: usize) -> usize {
-    first_thread(&super::TASKS.lock(), pid)
+    with_running_as(pid, |slot| slot)
+}
+
+/// Call `act` with [`running_as`] while that stays true: the task table is
+/// held, so `act` may take only a lock that comes after it
+/// (docs/architecture/locking.md).
+pub fn with_running_as<R>(pid: usize, act: impl FnOnce(usize) -> R) -> R {
+    let tasks = super::TASKS.lock();
+    act(first_thread(&tasks, pid))
 }
 
 /// The process `slot` belongs to, by its leader's slot.
@@ -85,11 +93,19 @@ pub(super) fn members(
 }
 
 /// The finished leader the task in `slot` goes on for, if it does.
+#[cfg(lazyos_tests)]
 pub fn led_by(slot: usize) -> Option<usize> {
+    with_led_by(slot, |leader| leader)
+}
+
+/// Call `act` with the finished leader the task in `slot` goes on for, if it
+/// does, while that stays true (as [`with_running_as`]): neither slot is
+/// anybody else's meanwhile.
+pub fn with_led_by<R>(slot: usize, act: impl FnOnce(usize) -> R) -> Option<R> {
     let tasks = super::TASKS.lock();
     let leads = tasks.get(slot)?.as_ref()?.linux.leads;
     let leader = leader_of(&tasks, slot);
-    (leads && leader != slot).then_some(leader)
+    (leads && leader != slot).then(|| act(leader))
 }
 
 /// `slot` just finished. If the process went on as this thread, its finished

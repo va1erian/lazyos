@@ -12,6 +12,7 @@ use messenger_generated::os_lazy_process_v1 as wire;
 mod files;
 mod service;
 mod soak;
+mod stamps;
 mod threads;
 
 type Client = wire::Client<Direct>;
@@ -31,6 +32,13 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
         "proc_stamps_reach_the_leader",
         threads::stamps_reach_the_leader,
     ),
+    (
+        "proc_stamp_narrower_label_stays",
+        stamps::narrower_label_stays,
+    ),
+    ("proc_stamp_read_by_pid", stamps::read_by_pid),
+    ("proc_stamp_recorded_by_pid", stamps::recorded_by_pid),
+    ("proc_stamp_soak", stamps::stamp_soak),
     (
         "proc_native_exec_from_a_thread",
         threads::native_exec_from_a_thread,
