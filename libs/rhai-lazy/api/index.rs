@@ -217,6 +217,12 @@ pub static MODULES: &[ApiModule] = &[
         topics: &[],
     },
     ApiModule {
+        alias: "shm",
+        interface: "os.lazy.shm.v1",
+        source: include_str!("shm.rhai"),
+        topics: &[],
+    },
+    ApiModule {
         alias: "sysmond",
         interface: "os.lazy.sysmond.v1",
         source: include_str!("sysmond.rhai"),

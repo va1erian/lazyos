@@ -1,0 +1,56 @@
+# POSIX shared memory
+
+**What it is.** Memory with a name that several programs map: `shm_open`,
+`ftruncate`, `mmap(MAP_SHARED)`, `shm_unlink`. The objects are files of a ramfs
+mounted at `/dev/shm`, and the same objects are reached through Messenger
+(`os.lazy.shm.v1`).
+
+**Key files**
+
+| Path | Role |
+|---|---|
+| `kernel/src/fs/mounts.rs`, `RamFs::shared_memory` | The mount, one instance in the native and the Linux table |
+| `idl/shm.midl`, `kernel/src/ipc/kernel_services/shm.rs` | The Messenger interface ([kernel-services.md](kernel-services.md)) |
+| `user/src/messenger/shm.rs` | The client for native programs |
+| `kernel/src/process/linux/mmapvfs.rs`, `kernel/src/fs/openfile/pagecache.rs` | Shared mappings of files, which is all a mapping of an object is |
+| `kernel/src/tests/ext2_suite/data_fds/shm/` | Tests and soaks |
+
+## How it works
+
+`shm_open` is not a system call: a C library opens `/dev/shm/<name>` and
+`shm_unlink` removes that file. So the kernel needs the directory and nothing
+else. Names, modes, owners, links, hard links and locks are the filesystem's.
+
+* **Who may use an object** is its mode and owner. The directory is sticky
+  (`1777`), so a program removes only its own user's objects.
+* **How long it lives.** Until it is removed or the system stops. Removing it
+  takes the name; programs that have it open or mapped keep it, and the name can
+  be used again at once.
+* **Coherence.** Every mapper has the same frames. `read`, `write` and the
+  Messenger calls see what was stored through a mapping, and the other way round.
+* **Waiting on it.** A futex in shared memory is one word for every process that
+  maps it (`futex_queue.rs`), so `sem_open`, `sem_init` with `pshared` and
+  process-shared mutexes, condition variables and barriers work across
+  processes. `sem_open` keeps its semaphores here, as `sem.<name>`.
+* **How much.** `/dev/shm` holds half of `limit.scratch_max`, apart from
+  `/tmp`, so neither can fill the other. One user has at most half of that.
+  Over it, `ftruncate` and `write` answer `ENOSPC`. An object is not sparse:
+  `ftruncate` takes the whole size from the budget, and pages that are mapped
+  are held a second time while they are (`memfd_create` has neither cost).
+* **Set-id programs** do not run from it (`nosuid`).
+
+## Through Messenger
+
+`os.lazy.shm.v1` makes, lists, sizes, reads, writes and removes objects by name.
+The kernel answers as the calling task, by the same file calls, so an object
+made by either side is there for the other, and a caller gets nothing its own
+file calls would refuse. It is for a native program that shares bytes with a
+Linux one. It hands out no mapping: native programs that want common memory
+send each other a `Buffer`, which needs no name.
+
+A confined label sees nothing of `/dev/shm`, by path or through the interface,
+unless its file rules name it, and the fixed baseline does not.
+
+## Not there
+
+System V shared memory (`shmget`) does not exist.

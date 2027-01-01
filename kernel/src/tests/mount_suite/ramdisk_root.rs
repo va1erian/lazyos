@@ -77,7 +77,7 @@ pub fn ramdisk_root_wins() -> Result<(), String> {
             tables.root_device
         );
         check!(
-            tables.native.mounts().len() == 4,
+            tables.native.mounts().len() == 5,
             "order {index}: mounts {:?}",
             tables.native.mounts()
         );
@@ -154,7 +154,7 @@ home=UUID={}
         [cfg, rig.root, rig.home],
         [rig.home, cfg, rig.root],
     ];
-    let want = ["/", "/boot", "/transient", "/tmp", "/home"];
+    let want = ["/", "/boot", "/transient", "/tmp", "/dev/shm", "/home"];
     for (index, devices) in orders.iter().enumerate() {
         let tables = mounts::build_preferring(devices, Some("mt-cr"));
         check!(

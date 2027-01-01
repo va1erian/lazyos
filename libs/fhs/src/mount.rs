@@ -8,6 +8,10 @@ pub const ROOT: &str = "/";
 /// `/transient` ramfs (`TRANSIENT`); the Linux ABI keeps `/tmp` as its alias.
 pub const TMP: &str = "/tmp";
 
+/// The ramfs of POSIX shared memory objects: `shm_open("/name")` opens the
+/// file `name` here (`docs/architecture/shared-memory.md`).
+pub const SHM: &str = "/dev/shm";
+
 /// The transitional `/data` tree (a directory on the OS volume, or the
 /// optional data disk). Nothing new is written there since F4 but `lazyrad`'s
 /// files (until it moves to the home); `confd` reads

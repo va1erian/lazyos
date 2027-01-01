@@ -103,7 +103,7 @@ impl wire::Server for Files {
 
 /// Who is asking. A task that serves a disk may not wait for a filesystem
 /// that may be waiting for it, as in the native file calls.
-fn caller() -> Result<Id, Fault> {
+pub(super) fn caller() -> Result<Id, Fault> {
     if fsops::provider_would_wait() {
         return Err(Fault::errno(Errno::AGAIN));
     }
@@ -121,7 +121,7 @@ fn follow(id: Id, path: &str, last: Last) -> Result<String, Fault> {
     fs::abi_follow(id, "/", path, last).map_err(fault)
 }
 
-fn fault(error: FsError) -> Fault {
+pub(super) fn fault(error: FsError) -> Fault {
     Fault::from_syscall(-fsops::errno_of(error))
 }
 

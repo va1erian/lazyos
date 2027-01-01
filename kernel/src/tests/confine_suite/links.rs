@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::ipc::acl::ANY_INTERFACE;
-use crate::tests::vfs_client::{code, with_services};
+use crate::tests::vfs_client::{code, published, with_services, Direct};
 use messenger_generated::os_lazy_vfs_v1 as wire;
 
 const PROFILE: &str = "/home/user/.apps/os.lazy.lazyweb";
@@ -136,6 +136,35 @@ pub fn vfs_service() -> Result<(), String> {
             for (what, got) in refused {
                 check!(got == REFUSED, "{what} gave {got}");
             }
+            Ok(())
+        })
+    })
+}
+
+/// Shared memory is files too: a confined label has none, by name or through
+/// Messenger, even where a rule gives it the interface.
+pub fn shared_memory() -> Result<(), String> {
+    use messenger_generated::os_lazy_shm_v1 as shm;
+    const REFUSED: u64 = EPERM.unsigned_abs();
+    with_world(|| {
+        published(|| {
+            let client = shm::Client::try_connect(Direct).map_err(|_| "connect")?;
+            as_plain_user();
+            check!(code(client.create("theirs", 0o666)) == 0, "the plain user");
+            confine_as_user(RULES, &[shm::INTERFACE_ID])?;
+            let refused = [
+                ("create", code(client.create("new", 0o600))),
+                ("read", code(client.read("theirs", 0, 1))),
+                ("write", code(client.write("theirs", 0, b"x"))),
+                ("stat", code(client.stat("theirs"))),
+                ("list", code(client.list(""))),
+                ("remove", code(client.remove("theirs"))),
+            ];
+            for (what, got) in refused {
+                check!(got == REFUSED, "{what} gave {got}");
+            }
+            let got = openat("/dev/shm/theirs", O_RDONLY);
+            check!(got == EPERM, "the sandbox opened an object: {got}");
             Ok(())
         })
     })

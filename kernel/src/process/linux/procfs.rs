@@ -215,6 +215,8 @@ pub(super) fn children(dir: &str) -> Option<Vec<(String, bool)>> {
             files("/proc/", &mut names);
         }
         "/proc/self" => files("/proc/self/", &mut names),
+        "/dev" => names.extend(["pts", "shm"].map(|name| (String::from(name), true))),
+        "/dev/pts" => {}
         _ => return super::etcmap::children(dir),
     }
     Some(names)

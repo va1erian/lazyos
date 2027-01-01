@@ -27,7 +27,7 @@ fn points(tables: &mounts::Tables) -> Vec<String> {
         .collect()
 }
 
-const CONFIGURED: [&str; 5] = ["/", "/boot", "/transient", "/tmp", "/home"];
+const CONFIGURED: [&str; 6] = ["/", "/boot", "/transient", "/tmp", "/dev/shm", "/home"];
 
 /// A valid id is accepted by the rule, skipped by the config parser (which
 /// still reads the root), kept by `apply_config` and shown by `/proc/version`.

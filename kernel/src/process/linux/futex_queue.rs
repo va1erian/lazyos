@@ -2,9 +2,13 @@
 //!
 //! A waiter is keyed by its address space (the PML4 of the waiting task) and
 //! the word's user address, so two processes that happen to use the same
-//! virtual address never wake each other. LazyOS has no memory shared between
-//! processes, so a "shared" futex (one without `FUTEX_PRIVATE_FLAG`) has the
-//! same key as a private one: only the caller's own address space can see it.
+//! virtual address never wake each other. A word in memory that is mapped
+//! shared is keyed by the frame it is in instead, unless the caller says
+//! `FUTEX_PRIVATE_FLAG`: whoever maps the frame, at whatever address, means the
+//! same word (`sem_open`, a process-shared mutex). The waiter's own mapping
+//! keeps the frame, so it names nothing else while the waiter is parked; if
+//! another thread of the waiter takes the mapping away, the worst is a wake too
+//! many, which every user of a futex expects.
 //!
 //! Every waiter is one entry with a bitset (`FUTEX_WAIT_BITSET`); a plain wait
 //! uses all ones. A wake removes the entry and marks the task runnable, a
@@ -25,15 +29,21 @@ use alloc::vec::Vec;
 
 use spin::Mutex;
 
-use crate::mem::AddressSpace;
+use crate::mem::aspace::Kind;
+use crate::mem::{AddressSpace, PAGE_SIZE};
 use crate::task::{self, WaitKind, WakeReason};
 
-/// What a waiter waits on: an address space and a word in it.
+/// What a waiter waits on: an address space and a word in it, or a word of
+/// shared memory ([`SHARED`] and its physical address).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Key {
     pub(super) space: u64,
     pub(super) addr: u64,
 }
+
+/// The `space` of a word in shared memory. No address space has this number:
+/// they are page aligned.
+const SHARED: u64 = u64::MAX;
 
 impl Key {
     /// The key of `addr` in the calling task's address space.
@@ -41,6 +51,20 @@ impl Key {
         Key {
             space: task::aspace_of(task::current()).map_or(0, AddressSpace::raw),
             addr,
+        }
+    }
+
+    /// The key of `addr` as every process that shares its memory has it. The
+    /// caller has read the word and has not slept since, so its page is there;
+    /// one that is not has no other user this could miss.
+    pub(super) fn shared(addr: u64) -> Key {
+        let (page, within) = (addr & !(PAGE_SIZE - 1), addr & (PAGE_SIZE - 1));
+        match crate::arch::aspace::leaf(crate::mem::active_space(), page) {
+            Some(leaf) if leaf.kind == Kind::Shared => Key {
+                space: SHARED,
+                addr: leaf.frame.as_u64() + within,
+            },
+            _ => Key::current(addr),
         }
     }
 }

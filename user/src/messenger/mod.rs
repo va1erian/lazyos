@@ -29,6 +29,7 @@
 pub mod client;
 mod endpoint;
 mod message;
+pub mod shm;
 mod types;
 pub mod vfs;
 pub mod waitset;

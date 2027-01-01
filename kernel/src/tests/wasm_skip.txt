@@ -807,6 +807,22 @@ fs_ramfs_dir_link_counts trusted hands the syscall surface kernel buffers, and n
 linux_filemap_cache_body_blob_links trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_link_soak_cycles trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_link_soak_mapping trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_two_processes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_survives_unlink trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_listing trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_owners trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_apart_from_tmp trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_methods trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_mapped trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_acts_as_its_caller trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_lists_in_pages trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_futex_wakes_across trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_futex_requeue trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_futex_bad_address trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_futex_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_shm_service_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_is_a_node trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_names_not_targets trusted hands the syscall surface kernel buffers, and needs linux-abi too
@@ -973,6 +989,7 @@ confine_dot_dot_and_dirfds trusted hands the syscall surface kernel buffers, and
 confine_fabricated_entries trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_symlinks trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_vfs_service trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_shared_memory trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_execve_and_native_programs trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_native_filesystem_calls trusted hands the syscall surface kernel buffers
 confine_unconfined_are_untouched trusted hands the syscall surface kernel buffers, and needs linux-abi too

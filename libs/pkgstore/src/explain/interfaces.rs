@@ -249,6 +249,11 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
         "Receive the requests to open again or to quit",
     ),
     (
+        "os.lazy.shm.v1",
+        LOW,
+        "Use named shared memory, only where it may already use files",
+    ),
+    (
         "os.lazy.vfs.v1",
         LOW,
         "Look up and make shortcuts between files, only where it may already use files",

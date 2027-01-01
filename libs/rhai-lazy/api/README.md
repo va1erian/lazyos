@@ -66,6 +66,7 @@ Kernel ACL scopes (interfaces no service receives) have no module.
 | [`sys::print_`](#sysprint_) | `os.lazy.print.v1` |
 | [`sys::messenger_registry`](#sysmessenger_registry) | `os.lazy.messenger.registry.v1` |
 | [`sys::shell`](#sysshell) | `os.lazy.shell.v1` |
+| [`sys::shm`](#sysshm) | `os.lazy.shm.v1` |
 | [`sys::sysmond`](#syssysmond) | `os.lazy.sysmond.v1` |
 | [`sys::timed`](#systimed) | `os.lazy.timed.v1` |
 | [`sys::messenger_topics`](#sysmessenger_topics) | `os.lazy.messenger.topics.v1` |
@@ -793,6 +794,24 @@ LazyShell, the desktop shell (issue #157), published on Messenger under the
 | `new_taskbar_entry()` | struct `TaskbarEntry` | a `TaskbarEntry` at its zero value |
 | `new_launcher()` | struct `Launcher` | a `Launcher` at its zero value |
 | `new_tray_entry()` | struct `TrayEntry` | a `TrayEntry` at its zero value |
+
+## `sys::shm`
+
+Interface `os.lazy.shm.v1`, source [`shm.rhai`](shm.rhai).
+
+POSIX shared memory by name (`docs/architecture/shared-memory.md`). The
+
+| Function | IDL | About |
+|---|---|---|
+| `create(name, mode)` | `Create(name: String, mode: U32) -> ()` | Make the empty object `name`, owned by the caller. `mode` is its |
+| `list(after)` | `List(after: String) -> (names: Array<String>)` | The names after `after` in byte order, at most 1024 of them; an empty |
+| `stat(name)` | `Stat(name: String) -> (info: ObjectInfo)` | What the object is. |
+| `resize(name, size)` | `Resize(name: String, size: U64) -> ()` | Set the size. New bytes read as zero. |
+| `read(name, offset, length)` | `Read(name: String, offset: U64, length: U32) -> (data: Bytes)` | Up to `length` bytes (at most 524288) from `offset`; fewer at the end. |
+| `write(name, offset, data)` | `Write(name: String, offset: U64, data: Bytes) -> (written: U32)` | Put `data` (at most 524288 bytes) at `offset`, growing the object when it |
+| `set_mode(name, mode)` | `SetMode(name: String, mode: U32) -> ()` | Change the permission bits; the owner's to do. |
+| `remove(name)` | `Remove(name: String) -> ()` | Take the name away. Programs that have the object open or mapped keep |
+| `new_object_info()` | struct `ObjectInfo` | a `ObjectInfo` at its zero value |
 
 ## `sys::sysmond`
 

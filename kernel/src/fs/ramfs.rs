@@ -89,6 +89,13 @@ impl RamFs {
         RamFs::build(bytes, DEFAULT_MAX_NODES, 0o1777)
     }
 
+    /// The filesystem behind `/dev/shm`: half of `limit.scratch_max`, apart from
+    /// `/tmp` so that neither can fill the other, and the same sticky root.
+    pub fn shared_memory() -> RamFs {
+        let bytes = usize::try_from(crate::limits::shared_memory_max()).unwrap_or(usize::MAX);
+        RamFs::build(bytes, DEFAULT_MAX_NODES, 0o1777)
+    }
+
     /// Replace the per-owner caps (bytes and nodes one non-root uid may own).
     #[cfg(lazyos_tests)]
     pub fn set_user_limits(&self, max_bytes: usize, max_nodes: usize) {

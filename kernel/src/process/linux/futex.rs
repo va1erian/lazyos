@@ -7,7 +7,7 @@
 //! `FUTEX_CLOCK_REALTIME`) and `FUTEX_WAKE_BITSET`. The priority-inheritance
 //! family and `FUTEX_FD` answer `ENOSYS`, so a caller learns it must fall back
 //! instead of believing a lock was taken. The waiter table and its keying (per
-//! address space) are in [`super::futex_queue`].
+//! address space, or per word of shared memory) are in [`super::futex_queue`].
 
 use crate::task::WakeReason;
 use crate::user_ptr;
@@ -25,8 +25,8 @@ const FUTEX_CMP_REQUEUE: u64 = 4;
 const FUTEX_WAKE_OP: u64 = 5;
 const FUTEX_WAIT_BITSET: u64 = 9;
 const FUTEX_WAKE_BITSET: u64 = 10;
-/// Modifier bits: the key is private to the process (always true here), and
-/// a `WAIT_BITSET` deadline is on the wall clock.
+/// Modifier bits: only threads of this process use the word, and a
+/// `WAIT_BITSET` deadline is on the wall clock.
 const FUTEX_PRIVATE_FLAG: u64 = 128;
 const FUTEX_CLOCK_REALTIME: u64 = 256;
 /// Most waiters one call may wake or move; `INT_MAX` is the "all" musl passes.
@@ -53,13 +53,14 @@ pub(super) fn sys_futex(args: Args) -> u64 {
     if !args.uaddr.is_multiple_of(4) {
         return err(EINVAL);
     }
+    let private = args.op & FUTEX_PRIVATE_FLAG != 0;
     match cmd {
         FUTEX_WAIT => {
             let deadline = match relative_deadline(args.timeout) {
                 Ok(deadline) => deadline,
                 Err(code) => return code,
             };
-            futex_wait(args.uaddr, args.val as u32, u32::MAX, deadline)
+            futex_wait(args.uaddr, private, args.val as u32, u32::MAX, deadline)
         }
         FUTEX_WAIT_BITSET => {
             let bitset = args.val3 as u32;
@@ -75,16 +76,16 @@ pub(super) fn sys_futex(args: Args) -> u64 {
                 Ok(deadline) => deadline,
                 Err(code) => return code,
             };
-            futex_wait(args.uaddr, args.val as u32, bitset, deadline)
+            futex_wait(args.uaddr, private, args.val as u32, bitset, deadline)
         }
-        FUTEX_WAKE => wake_count(args.uaddr, u32::MAX, args.val),
+        FUTEX_WAKE => wake_count(args.uaddr, private, u32::MAX, args.val),
         FUTEX_WAKE_BITSET => match args.val3 as u32 {
             0 => err(EINVAL),
-            bitset => wake_count(args.uaddr, bitset, args.val),
+            bitset => wake_count(args.uaddr, private, bitset, args.val),
         },
-        FUTEX_REQUEUE => requeue(&args, None),
-        FUTEX_CMP_REQUEUE => requeue(&args, Some(args.val3 as u32)),
-        FUTEX_WAKE_OP => wake_op(&args),
+        FUTEX_REQUEUE => requeue(&args, private, None),
+        FUTEX_CMP_REQUEUE => requeue(&args, private, Some(args.val3 as u32)),
+        FUTEX_WAKE_OP => wake_op(&args, private),
         // FUTEX_FD (2), the PI family (6-8, 11-13) and anything newer.
         _ => {
             super::enosys::note(super::abi::FUTEX, cmd);
@@ -96,6 +97,16 @@ pub(super) fn sys_futex(args: Args) -> u64 {
 /// Read the futex word, or `EFAULT`.
 fn read_word(uaddr: u64) -> Result<u32, u64> {
     user_ptr::try_read::<u32>(uaddr).map_err(|_| err(EFAULT))
+}
+
+/// The key of the word at `uaddr`, which a process-shared call reads first: the
+/// page must be there to say whose it is, and a bad address is `EFAULT`.
+fn key_of(uaddr: u64, private: bool) -> Result<Key, u64> {
+    if private {
+        return Ok(Key::current(uaddr));
+    }
+    read_word(uaddr)?;
+    Ok(Key::shared(uaddr))
 }
 
 /// A `struct timespec` at `ptr` as `(sec, nsec)`, validated like Linux
@@ -135,10 +146,16 @@ fn absolute_deadline(clock: u64, ptr: u64) -> Result<Option<u64>, u64> {
 /// Park while `*uaddr == expected`. The comparison and the park are atomic
 /// against every waker: interrupts are off in the syscall gate and there is
 /// one CPU, so no `FUTEX_WAKE` can run between them.
-fn futex_wait(uaddr: u64, expected: u32, bitset: u32, deadline: Option<u64>) -> u64 {
+fn futex_wait(uaddr: u64, private: bool, expected: u32, bitset: u32, deadline: Option<u64>) -> u64 {
+    // The read may sleep for a file's page; nothing after it does.
     let current = match read_word(uaddr) {
         Ok(value) => value,
         Err(code) => return code,
+    };
+    let key = if private {
+        Key::current(uaddr)
+    } else {
+        Key::shared(uaddr)
     };
     if current != expected {
         return err(EAGAIN);
@@ -146,7 +163,7 @@ fn futex_wait(uaddr: u64, expected: u32, bitset: u32, deadline: Option<u64>) -> 
     if deadline.is_some_and(|due| due <= now_ns()) {
         return err(ETIMEDOUT);
     }
-    match queue::wait(Key::current(uaddr), bitset, deadline) {
+    match queue::wait(key, bitset, deadline) {
         WakeReason::Woken => 0,
         WakeReason::TimedOut => err(ETIMEDOUT),
         WakeReason::Interrupted => err(EINTR),
@@ -161,10 +178,10 @@ fn count_arg(value: u64) -> Result<usize, u64> {
     Ok((value as u32 as u64).min(MAX_COUNT) as usize)
 }
 
-fn wake_count(uaddr: u64, bitset: u32, count: u64) -> u64 {
-    match count_arg(count) {
-        Ok(count) => queue::wake(Key::current(uaddr), bitset, count) as u64,
-        Err(code) => code,
+fn wake_count(uaddr: u64, private: bool, bitset: u32, count: u64) -> u64 {
+    match (count_arg(count), key_of(uaddr, private)) {
+        (Ok(count), Ok(key)) => queue::wake(key, bitset, count) as u64,
+        (Err(code), _) | (_, Err(code)) => code,
     }
 }
 
@@ -172,7 +189,7 @@ fn wake_count(uaddr: u64, bitset: u32, count: u64) -> u64 {
 /// move up to `val2` more to `uaddr2`. The compare form first checks that
 /// `*uaddr` still holds `val3` (`EAGAIN` otherwise). Returns the woken count
 /// plus, for the compare form, the moved count (as Linux does).
-fn requeue(args: &Args, compare: Option<u32>) -> u64 {
+fn requeue(args: &Args, private: bool, compare: Option<u32>) -> u64 {
     let (wake, moved) = match (count_arg(args.val), count_arg(args.timeout)) {
         (Ok(wake), Ok(moved)) => (wake, moved),
         (Err(code), _) | (_, Err(code)) => return code,
@@ -180,6 +197,16 @@ fn requeue(args: &Args, compare: Option<u32>) -> u64 {
     if !args.uaddr2.is_multiple_of(4) {
         return err(EINVAL);
     }
+    // The target first: reading either word may sleep, and the comparison must
+    // be the last that does.
+    let to = match key_of(args.uaddr2, private) {
+        Ok(key) => key,
+        Err(code) => return code,
+    };
+    let from = match key_of(args.uaddr, private) {
+        Ok(key) => key,
+        Err(code) => return code,
+    };
     if let Some(expected) = compare {
         match read_word(args.uaddr) {
             Ok(value) if value == expected => {}
@@ -187,12 +214,7 @@ fn requeue(args: &Args, compare: Option<u32>) -> u64 {
             Err(code) => return code,
         }
     }
-    let (woken, requeued) = queue::requeue(
-        Key::current(args.uaddr),
-        Key::current(args.uaddr2),
-        wake,
-        moved,
-    );
+    let (woken, requeued) = queue::requeue(from, to, wake, moved);
     if compare.is_some() {
         (woken + requeued) as u64
     } else {
@@ -204,7 +226,7 @@ fn requeue(args: &Args, compare: Option<u32>) -> u64 {
 /// `val` waiters on `uaddr`, and if the comparison of the *old* `*uaddr2`
 /// holds, also wake `val2` waiters on `uaddr2`. The read-modify-write is
 /// atomic for the same reason a wait's check-then-park is.
-fn wake_op(args: &Args) -> u64 {
+fn wake_op(args: &Args, private: bool) -> u64 {
     let (wake1, wake2) = match (count_arg(args.val), count_arg(args.timeout)) {
         (Ok(a), Ok(b)) => (a, b),
         (Err(code), _) | (_, Err(code)) => return code,
@@ -215,6 +237,11 @@ fn wake_op(args: &Args) -> u64 {
     let Some(encoded) = WakeOp::decode(args.val3 as u32) else {
         return err(ENOSYS);
     };
+    let keys = (key_of(args.uaddr, private), key_of(args.uaddr2, private));
+    let (first, second) = match keys {
+        (Ok(first), Ok(second)) => (first, second),
+        (Err(code), _) | (_, Err(code)) => return code,
+    };
     let old = match read_word(args.uaddr2) {
         Ok(old) => old,
         Err(code) => return code,
@@ -222,9 +249,9 @@ fn wake_op(args: &Args) -> u64 {
     if user_ptr::try_write::<u32>(args.uaddr2, encoded.apply(old)).is_err() {
         return err(EFAULT);
     }
-    let mut woken = queue::wake(Key::current(args.uaddr), u32::MAX, wake1);
+    let mut woken = queue::wake(first, u32::MAX, wake1);
     if encoded.compare(old) {
-        woken += queue::wake(Key::current(args.uaddr2), u32::MAX, wake2);
+        woken += queue::wake(second, u32::MAX, wake2);
     }
     woken as u64
 }
@@ -289,9 +316,10 @@ impl WakeOp {
 
 /// Wake up to `count` waiters on the futex at `uaddr` in the caller's address
 /// space. [`super::procctl`]'s thread-exit path uses it to wake a joiner after
-/// clearing `clear_child_tid`.
+/// clearing `clear_child_tid`, and the robust list's for a mutex that other
+/// processes may wait on.
 pub(super) fn futex_wake(uaddr: u64, count: u64) -> u64 {
-    queue::wake(Key::current(uaddr), u32::MAX, count.min(MAX_COUNT) as usize) as u64
+    wake_count(uaddr, false, u32::MAX, count)
 }
 
 /// Test hooks over the waiter table (`linux_compat_suite`).
@@ -317,6 +345,12 @@ pub mod test_hooks {
     /// Park `slot` on `uaddr` in the address space `space`.
     pub fn park_in(slot: usize, space: u64, uaddr: u64) {
         queue::park_for_test(slot, Key { space, addr: uaddr }, u32::MAX);
+    }
+
+    /// Park `slot` on `uaddr` as a process-shared wait of the current address
+    /// space does.
+    pub fn park_shared(slot: usize, uaddr: u64) {
+        queue::park_for_test(slot, Key::shared(uaddr), u32::MAX);
     }
 
     pub fn forget(slot: usize) {
