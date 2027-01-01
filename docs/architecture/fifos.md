@@ -36,7 +36,8 @@ methods of `os.lazy.vfs.v1` ([kernel-services.md](kernel-services.md)).
    a file. So every VFS operation on file contents refuses a FIFO, and with it
    the native file calls and everything in the kernel that reads a file. The one
    way in is `Vfs::open_fifo`, which only Linux `open` and the Messenger method
-   call. That method never waits.
+   call. That method never waits. WASI programs, the desktop and the Explorer open
+   none.
 5. **Shared directories.** In a sticky world-writable directory, `open` with
    `O_CREAT` refuses (`EACCES`) a FIFO that belongs neither to the caller nor to
    the directory's owner: the caller meant to make a file and would hand its
@@ -70,6 +71,12 @@ A read end that no writer has joined since it was opened does not report
 
 A write of at most 4096 bytes (`PIPE_BUF`) goes in whole or not at all, for
 `pipe(2)` as well. `POLLOUT` means there is room for one.
+
+`O_PATH` gives a handle with neither end: it waits for nobody, holds no pipe, and
+asks only about the node. Every open takes its descriptor first, with such a
+handle in it, so a full table refuses before anybody at the other side is let
+through. `/proc/self/fd/N` shows the name a FIFO was opened by, also after a
+rename.
 
 `fchmod` and `fchown` on a FIFO's descriptor are `EINVAL`, as on a pipe's here:
 change the node by its path. `fstat` answers for the node, with a link count of

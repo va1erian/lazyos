@@ -27,15 +27,6 @@ pub fn fd_open(entry: Fd) -> Option<usize> {
     opened
 }
 
-/// Whether [`fd_open`] would find a slot and the quota for one now: for an
-/// open with an effect elsewhere that a later refusal could not take back.
-pub fn fd_has_room() -> bool {
-    let mut tasks = TASKS.lock();
-    tasks[current()]
-        .as_mut()
-        .is_some_and(|task| task.fds.has_room())
-}
-
 /// Replace an open descriptor's entry, returning false for a closed slot. The
 /// old entry is returned for unlocked dropping by the caller (`bind` upgrades
 /// an unbound socket, `connect` a connected one).
@@ -58,6 +49,33 @@ pub fn fd_replace(fd: usize, entry: Fd) -> Result<Fd, ()> {
     };
     drop(refused);
     Err(())
+}
+
+/// Put `entry` where `placeholder` was installed earlier, unless the slot has
+/// been closed or given to another file since (a thread that shares the table).
+pub fn fd_fulfil(fd: usize, placeholder: &Fd, entry: Fd) -> bool {
+    let mut junk = Vec::new();
+    let mut tasks = TASKS.lock();
+    let me = current();
+    let replaced = match tasks[me].as_mut() {
+        Some(task)
+            if task
+                .fds
+                .get(fd)
+                .is_some_and(|held| held.same_file(placeholder)) =>
+        {
+            task.fds.replace(fd, entry)
+        }
+        _ => Err(entry),
+    };
+    let done = replaced.is_ok();
+    if done {
+        fdshare::mirror_fd(&mut tasks, me, fd, &mut junk);
+    }
+    drop(tasks);
+    // The old or the refused entry, and the mirrors', with the table unlocked.
+    drop((replaced, junk));
+    done
 }
 
 /// Clone an open descriptor's entry, or `None` for a closed slot.

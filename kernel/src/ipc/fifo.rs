@@ -19,7 +19,7 @@ use super::pipe::{self, End, Pipe, POLLHUP};
 use crate::fs::vfs::{FifoNode, FsError, Meta, NodeId};
 use crate::sync::lock::Lock;
 use crate::task::wait::WaitQueue;
-use crate::task::{WaitKind, WakeReason};
+use crate::task::{self, Fd, WaitKind, WakeReason};
 
 /// What tells one FIFO from another.
 type Key = (usize, NodeId);
@@ -37,6 +37,8 @@ pub enum Error {
     Interrupted,
     /// Too many pipes are open (`-ENFILE`).
     TooMany,
+    /// The caller has no free descriptor (`-EMFILE`).
+    NoDescriptor,
 }
 
 /// Which ends an open asks for. None (`O_PATH`) looks at the node only.
@@ -111,7 +113,7 @@ impl Fifo {
     /// times, unless somebody has it now.
     fn wait_for(&self, end: End, before: u64) -> Result<(), Error> {
         while !self.present(end) && self.opens(end).load(Ordering::Acquire) == before {
-            match self.joined.wait(crate::task::current(), None) {
+            match self.joined.wait(task::current(), None) {
                 // The other side may have come before this task ran again. It
                 // was let through, so this open must be there for it.
                 WakeReason::Interrupted
@@ -166,10 +168,52 @@ pub struct OpenFifo {
     unwritten: Option<u64>,
 }
 
+/// Open the FIFO `node`, which the caller may (`Vfs::open_fifo`), as a
+/// descriptor of the caller's. Without `nonblock`, an open for one end waits
+/// until the other one is opened.
+///
+/// The descriptor is taken first: the other side is let through the moment
+/// this open joins, which a full table could not take back. Until the open is
+/// done it holds a handle with neither end, which is all an `O_PATH` open is.
+pub fn open_fd(
+    node: FifoNode,
+    opened: Meta,
+    path: String,
+    ends: Ends,
+    nonblock: bool,
+    cloexec: bool,
+) -> Result<usize, Error> {
+    let none = Ends {
+        read: false,
+        write: false,
+    };
+    let handle = Fd::Fifo {
+        file: OpenFifo::open(node.clone(), opened, path.clone(), none, false)?,
+    };
+    let fd = task::fd_open(handle.clone()).ok_or(Error::NoDescriptor)?;
+    task::fd_set_cloexec(fd, cloexec);
+    if ends == none {
+        return Ok(fd);
+    }
+    match OpenFifo::open(node, opened, path, ends, nonblock) {
+        Ok(file) => {
+            // Refused only if another thread closed the descriptor meanwhile:
+            // then it is closed, as if that had come a moment later.
+            task::fd_fulfil(fd, &handle, Fd::Fifo { file });
+            Ok(fd)
+        }
+        Err(error) => {
+            if task::fd_clone(fd).is_some_and(|held| held.same_file(&handle)) {
+                task::fd_close(fd);
+            }
+            Err(error)
+        }
+    }
+}
+
 impl OpenFifo {
-    /// Open the FIFO `node`, which the caller may (`Vfs::open_fifo`). Without
-    /// `nonblock`, an open for one end waits until the other one is opened.
-    pub fn open(
+    /// One open of `node`, as [`open_fd`] describes it.
+    fn open(
         node: FifoNode,
         opened: Meta,
         path: String,

@@ -3,7 +3,7 @@
 use super::*;
 use crate::sync::lock::Lock;
 use crate::task::wait::WaitQueue;
-use crate::task::{Fd, PriorityClass, WaitKind};
+use crate::task::{Fd, FdKind, PriorityClass, WaitKind};
 use crate::tests::vfs_client::{code, with_services};
 use core::sync::atomic::{AtomicU64, Ordering};
 use messenger_generated::os_lazy_vfs_v1 as wire;
@@ -98,6 +98,9 @@ pub fn interrupted() -> Result<(), String> {
     for flags in [O_RDONLY, O_WRONLY] {
         let thread = waiting("/tmp/p", flags)?;
         check!(fifo::live() == 1, "no FIFO while an open waits");
+        // Its descriptor is taken already, and holds neither end.
+        let held = (0..16).filter(|&fd| task::harness::fd_kind_at(thread, fd) == FdKind::Pipe);
+        check!(held.count() == 1, "no descriptor while an open waits");
         task::harness::interrupt(thread);
         let opened = finished(thread);
         check!(opened == errno(EINTR), "{flags}: {opened:#x}");

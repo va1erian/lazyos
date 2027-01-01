@@ -1771,7 +1771,7 @@ syscalls/dup01	PASS
 syscalls/dup02	PASS
 syscalls/dup03	PASS
 syscalls/dup04	PASS
-syscalls/dup05	BROK	dup05.c:26: TBROK: mkfifo(dupfile, 0777) failed: ENOSYS (38)
+syscalls/dup05	PASS
 syscalls/dup06	PASS
 syscalls/dup07	PASS
 syscalls/dup201	PASS
@@ -1914,8 +1914,8 @@ syscalls/fcntl04	PASS
 syscalls/fcntl04_64	PASS
 syscalls/fcntl05	FAIL	fcntl05.c:42: TFAIL: flocks.l_whence (0) != SEEK_CUR (1)
 syscalls/fcntl05_64	FAIL	fcntl05.c:42: TFAIL: flocks.l_whence (0) != SEEK_CUR (1)
-syscalls/fcntl07	BROK	fcntl07 1 TBROK : fcntl07.c:172: mkfifo(fifo, 0666) failed: errno=ENOSYS(38): Function not implemented
-syscalls/fcntl07_64	BROK	fcntl07 1 TBROK : fcntl07.c:172: mkfifo(fifo, 0666) failed: errno=ENOSYS(38): Function not implemented
+syscalls/fcntl07	PASS
+syscalls/fcntl07_64	PASS
 syscalls/fcntl08	PASS
 syscalls/fcntl08_64	PASS
 syscalls/fcntl09	PASS
@@ -2040,7 +2040,7 @@ syscalls/fstatfs02	PASS
 syscalls/fstatfs02_64	PASS
 syscalls/fsync01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fsync02	PASS
-syscalls/fsync03	BROK	fsync03.c:45: TBROK: mkfifo(fifo, 0644) failed: ENOSYS (38)
+syscalls/fsync03	PASS
 syscalls/fsync04	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/ftruncate01	PASS
 syscalls/ftruncate01_64	PASS
@@ -2298,7 +2298,7 @@ syscalls/link02	PASS
 syscalls/link04	BROK	link04.c:81: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/link05	PASS
 syscalls/link08	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/linkat01	BROK	linkat01 1 TBROK : linkat01.c:305: mkfifo(olddir/fifo, 0600) failed: errno=ENOSYS(38): Function not implemented
+syscalls/linkat01	FAIL	linkat01 20 TFAIL : linkat01.c:276: linkat failed unexpectedly; expected 18 - Cross-device link: TEST_ERRNO=ENOENT(2): No such file or directory
 syscalls/linkat02	BROK	linkat02 1 TBROK : tst_device.c:450: Failed to acquire device
 syscalls/listen01	FAIL	listen01 2 TFAIL : listen01.c:102: not a socket ; returned -1 (expected -1), errno 22 (expected 88)
 syscalls/listmount01	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2317,7 +2317,7 @@ syscalls/llseek02	PASS
 syscalls/llseek03	PASS
 syscalls/lremovexattr01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/lseek01	PASS
-syscalls/lseek02	BROK	lseek02.c:76: TBROK: mkfifo(tfifo1, 0777) failed: ENOSYS (38)
+syscalls/lseek02	PASS
 syscalls/lseek07	PASS
 syscalls/lseek11	CONF	lseek11.c:108: TCONF: SEEK_DATA and SEEK_HOLE not implemented: EINVAL (22)
 syscalls/lsm_get_self_attr01	CONF	tst_security.c:40: TCONF: /sys/kernel/security/lsm file is not present
@@ -2373,15 +2373,15 @@ syscalls/mkdir09	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/mkdirat01	PASS
 syscalls/mkdirat02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/mknod01	BROK	mknod01.c:40: TBROK: unlink(test_node) failed: ENOENT (2)
-syscalls/mknod02	BROK	mknod02.c:42: TBROK: stat(testdir/testnode,0x..) failed: ENOENT (2)
+syscalls/mknod02	PASS
 syscalls/mknod03	BROK	mknod03.c:53: TBROK: setreuid(4294967295, 65534) failed: EPERM (1)
 syscalls/mknod04	BROK	mknod04.c:55: TBROK: setreuid(4294967295, 65534) failed: EPERM (1)
-syscalls/mknod05	BROK	mknod05.c:32: TBROK: mknod() failed: ENOSYS (38)
-syscalls/mknod06	BROK	mknod06.c:48: TBROK: mknod() failed: ENOSYS (38)
+syscalls/mknod05	FAIL	mknod05.c:36: TFAIL: buf.st_gid (0) != free_gid (4)
+syscalls/mknod06	PASS
 syscalls/mknod07	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/mknod08	BROK	mknod08.c:32: TBROK: mknod() failed: ENOSYS (38)
-syscalls/mknod09	FAIL	mknod09.c:19: TFAIL: mknod("tnode", S_IFMT, 0) expected EINVAL: ENOSYS (38)
-syscalls/mknodat01	BROK	mknodat01 1 TFAIL : mknodat01.c:77: mknodat() returned -1, expected 0: TEST_ERRNO=ENOSYS(38): Function not implemented
+syscalls/mknod08	PASS
+syscalls/mknod09	PASS
+syscalls/mknodat01	PASS
 syscalls/mknodat02	BROK	mknodat 1 TBROK : tst_device.c:450: Failed to acquire device
 syscalls/mlock01	FAIL	mlock01.c:34: TFAIL: mlock(0x.., 1) failed: ENOSYS (38)
 syscalls/mlock02	BROK	mlock02.c:51: TBROK: setrlimit(8,0x..) failed: EPERM (1)
@@ -2517,7 +2517,7 @@ syscalls/open01	PASS
 syscalls/open02	BROK	open02.c:40: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/open03	PASS
 syscalls/open04	BROK	open04.c:41: TBROK: Expected EMFILE but got 28
-syscalls/open06	BROK	open06.c:20: TBROK: mkfifo(tmpfile, 0644) failed: ENOSYS (38)
+syscalls/open06	PASS
 syscalls/open07	PASS
 syscalls/open08	FAIL	open08.c:50: TFAIL: O_RDWR expected ENAMETOOLONG: ENOENT (2)
 syscalls/open09	PASS
@@ -2676,7 +2676,7 @@ syscalls/quotactl08	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kern
 syscalls/quotactl09	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/read01	PASS
 syscalls/read02	FAIL	read02.c:79: TFAIL: read() succeeded unexpectedly
-syscalls/read03	BROK	read03.c:32: TBROK: mknod() failed: ENOSYS (38)
+syscalls/read03	PASS
 syscalls/read04	PASS
 syscalls/readahead01	CONF	readahead01.c:77: TCONF: syscall(187) __NR_readahead not supported on your arch
 syscalls/readahead02	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2768,7 +2768,7 @@ syscalls/sched_setscheduler03	BROK	sched_setscheduler03.c:78: TBROK: setrlimit(1
 syscalls/sched_setscheduler04	CONF	tst_capability.c:17: TCONF: syscall(125) __NR_capget not supported on your arch
 syscalls/sched_yield01	PASS
 syscalls/seccomp01	CONF	seccomp01.c:239: TCONF: kernel doesn't support SECCOMP_MODE_STRICT. Skipping CONFIG_SECCOMP tests
-syscalls/select01	BROK	select01.c:106: TBROK: mkfifo(tmpfile2, 0666) failed: ENOSYS (38)
+syscalls/select01	PASS
 syscalls/select02	PASS
 syscalls/select03	PASS
 syscalls/select04	PASS
@@ -3112,7 +3112,7 @@ syscalls/umount2_02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/uname01	FAIL	uname01.c:27: TFAIL: sysname is not Linux
 syscalls/uname02	FAIL	uname02.c:19: TFAIL: uname(bad_addr) succeeded
 syscalls/uname04	BROK	uname04.c:72: TBROK: persona(131072) failed: ENOSYS (38)
-syscalls/unlink05	BROK	unlink05.c:29: TBROK: mkfifo(tfifo_3, 0777) failed: ENOSYS (38)
+syscalls/unlink05	PASS
 syscalls/unlink07	PASS
 syscalls/unlink08	PASS
 syscalls/unlink09	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -3179,7 +3179,7 @@ syscalls/waitpid13	BROK	waitpid_common.h:57: TBROK: tst_checkpoint_wait(0, 10000
 syscalls/write01	PASS
 syscalls/write02	PASS
 syscalls/write03	PASS
-syscalls/write04	BROK	write04.c:40: TBROK: mknod() failed: ENOSYS (38)
+syscalls/write04	PASS
 syscalls/write05	PASS
 syscalls/write06	PASS
 syscalls/writev01	PASS

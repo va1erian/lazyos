@@ -4,8 +4,7 @@ use alloc::string::String;
 
 use crate::fs::vfs::{self, FsError, Id, Last};
 use crate::ipc::confine;
-use crate::ipc::fifo::{Ends, Error, OpenFifo};
-use crate::task::{self, Fd};
+use crate::ipc::fifo::{self, Ends, Error};
 
 use super::cwd::{read_path, resolve_at, AT_FDCWD};
 use super::errno::{err, fs_err, EINTR, EINVAL, EMFILE, ENFILE, ENOENT, ENXIO, EPERM};
@@ -86,49 +85,35 @@ pub(super) type Opener = fn(Id, &str, u64) -> u64;
 /// `O_PATH` takes neither end: a handle to ask about the node, which nobody
 /// at the other side notices.
 pub(super) fn open(id: Id, path: &str, flags: u64) -> u64 {
-    let use_it = flags & O_PATH == 0;
-    let ends = Ends {
-        read: use_it && flags & O_ACCMODE != O_WRONLY,
-        write: use_it && flags & O_ACCMODE != 0,
-    };
-    // Before anybody at the other side is let through by an open that fails.
-    if !task::fd_has_room() {
-        return err(EMFILE);
-    }
-    match open_as(
-        id,
-        path,
-        ends,
-        flags & O_NONBLOCK != 0,
-        flags & O_CREAT != 0,
-    ) {
-        Ok(file) => {
-            let fd = task::fd_open(Fd::Fifo { file });
-            if let Some(fd) = fd {
-                // A program started meanwhile must not keep an end open.
-                task::fd_set_cloexec(fd, flags & O_CLOEXEC != 0);
-            }
-            super::fd::fd_result(fd)
-        }
+    match open_as(id, path, flags) {
+        Ok(fd) => fd as u64,
         Err(code) => code,
     }
 }
 
-fn open_as(
-    id: Id,
-    path: &str,
-    ends: Ends,
-    nonblock: bool,
-    may_create: bool,
-) -> Result<alloc::sync::Arc<OpenFifo>, u64> {
-    let bits = [(ends.read, vfs::READ), (ends.write, vfs::WRITE)];
+fn open_as(id: Id, path: &str, flags: u64) -> Result<usize, u64> {
+    let use_it = flags & O_PATH == 0;
+    let read = use_it && flags & O_ACCMODE != O_WRONLY;
+    let write = use_it && flags & O_ACCMODE != 0;
+    let bits = [(read, vfs::READ), (write, vfs::WRITE)];
     let mask = bits.iter().filter(|(on, _)| *on).map(|(_, bit)| bit).sum();
+    let may_create = use_it && flags & O_CREAT != 0;
     let (node, meta) = crate::fs::abi_open_fifo(id, path, mask, may_create).map_err(fs_err)?;
-    OpenFifo::open(node, meta, String::from(path), ends, nonblock).map_err(|error| {
+    fifo::open_fd(
+        node,
+        meta,
+        String::from(path),
+        Ends { read, write },
+        flags & O_NONBLOCK != 0,
+        // A program started meanwhile must not keep an end open.
+        flags & O_CLOEXEC != 0,
+    )
+    .map_err(|error| {
         err(match error {
             Error::NoReader => ENXIO,
             Error::Interrupted => EINTR,
             Error::TooMany => ENFILE,
+            Error::NoDescriptor => EMFILE,
         })
     })
 }

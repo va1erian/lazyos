@@ -221,18 +221,6 @@ impl FdTable {
         true
     }
 
-    /// Whether [`install_lowest`](FdTable::install_lowest) from 0 would work.
-    pub fn has_room(&mut self) -> bool {
-        let found = self.slots.iter().position(|slot| !slot.is_open());
-        let uid = fdcharge::acting_uid();
-        let room = self.reserve_slot(found.unwrap_or(self.slots.len()));
-        if !room || !fdcharge::charge(uid, 1) {
-            return false;
-        }
-        fdcharge::release(uid);
-        true
-    }
-
     /// Install `entry` in the lowest closed slot at or above `min`, with no
     /// flags. Hands `entry` back when the table is full.
     /// Hands `entry` back when the acting uid is at its `Fds` quota, too.

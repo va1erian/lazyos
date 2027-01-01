@@ -13,7 +13,7 @@ use messenger_generated::os_lazy_vfs_v1 as wire;
 use super::{caller, fault, follow};
 use crate::fs;
 use crate::fs::vfs::{self, Last};
-use crate::ipc::fifo::{Ends, Error, OpenFifo};
+use crate::ipc::fifo::{self, Ends, Error, OpenFifo};
 use crate::ipc::pipe::{self, PIPE_BUF};
 use crate::task::{self, Fd};
 
@@ -42,19 +42,14 @@ pub(super) fn open(path: &str, access: u32) -> Result<u32, Fault> {
     let id = caller()?;
     let place = follow(id, path, Last::Follow)?;
     let (node, meta) = fs::abi_open_fifo(id, &place, mask, false).map_err(fault)?;
-    // Before anybody at the other side is let through by a call that fails.
-    if !task::fd_has_room() {
-        return Err(Fault::errno(Errno::MFILE));
-    }
-    let file = OpenFifo::open(node, meta, place, ends, true).map_err(|error| {
+    let fd = fifo::open_fd(node, meta, place, ends, true, true).map_err(|error| {
         Fault::errno(match error {
             Error::NoReader => Errno::NXIO,
             Error::Interrupted => Errno::INTR,
             Error::TooMany => Errno::NFILE,
+            Error::NoDescriptor => Errno::MFILE,
         })
     })?;
-    let fd = task::fd_open(Fd::Fifo { file }).ok_or_else(|| Fault::errno(Errno::MFILE))?;
-    task::fd_set_cloexec(fd, true);
     u32::try_from(fd).map_err(|_| Fault::errno(Errno::MFILE))
 }
 
