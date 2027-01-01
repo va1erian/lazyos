@@ -93,8 +93,7 @@ pub fn take_entry_flag_stats() -> (u64, u64) {
 }
 
 /// Free every slot except the kernel task's and zero its scheduler
-/// accounting, so tests do not inherit virtual-time or CPU ticks from an
-/// earlier test.
+/// accounting, so tests inherit no time from an earlier one.
 pub fn reset() {
     let removed: alloc::vec::Vec<super::Task> = {
         let mut tasks = TASKS.lock();
@@ -126,14 +125,12 @@ pub fn reset() {
     super::preempt::clear();
 }
 
-/// Mark `index` finished, as if it had called `exit` (re-parenting its
-/// children, like the real path).
+/// Mark `index` finished, as if it had called `exit`.
 pub fn finish(index: usize, code: u64) {
     super::process::finish(index, code);
 }
 
-/// Make `parent` the parent of `slot` (the child-exit doorbell tests give a
-/// kernel thread children without a fork).
+/// Make `parent` the parent of `slot`, without a fork.
 pub fn set_parent(slot: usize, parent: usize) {
     if let Some(task) = TASKS.lock()[slot].as_mut() {
         task.parent = parent;
@@ -344,14 +341,12 @@ pub fn on_entry(tick: bool) {
     super::schedule::on_entry(&mut tasks, super::current(), tick);
 }
 
-/// Finish `slot` as the timer's sweep does: under the table's lock, with all
-/// that needs a task's context still to do.
+/// Finish `slot` as the timer's sweep does, with the rest still to do.
 pub fn finish_in_sweep(slot: usize, code: u64) {
     let _ = super::process::finish_locked(&mut TASKS.lock(), slot, code);
 }
 
-/// Say that the task in `slot` runs in `space`, and nothing else: unlike
-/// `set_aspace` this lets go of no address space.
+/// Say that `slot` runs in `space`, letting go of no address space.
 pub fn lend_aspace(slot: usize, space: AddressSpace) {
     if let Some(task) = TASKS.lock()[slot].as_mut() {
         task.aspace = space;

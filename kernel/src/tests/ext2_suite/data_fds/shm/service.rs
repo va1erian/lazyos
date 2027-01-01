@@ -118,6 +118,7 @@ pub fn refusals() -> Result<(), String> {
             ),
             ("too big", code(client.resize("there", huge)), ENOSPC),
             ("a directory", code(client.stat("dir")), EINVAL),
+            ("its mode", code(client.set_mode("dir", 0o777)), EINVAL),
             ("removing it", code(client.remove("dir")), EISDIR),
             ("growing it", code(client.resize("dir", 1)), EISDIR),
         ];

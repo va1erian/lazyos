@@ -349,6 +349,8 @@ pub(crate) fn try_exec(path: &str, argv: &[Vec<u8>]) -> Option<u64> {
         Ok(slot) => slot,
         Err(errno) => return Some(err(errno)),
     };
+    // The program this was is over, though its task waits for the new one.
+    super::robust::release_own();
     let status = wait_for(slot);
     Some(sys_exit_group(status & 0xff))
 }

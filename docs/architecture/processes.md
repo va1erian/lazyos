@@ -385,7 +385,8 @@ runnable by hand from BusyBox `sh` (see "Native programs from `sh`" below).
   `WAIT_BITSET` (absolute, `FUTEX_CLOCK_REALTIME` honoured), `WAKE`,
   `WAKE_BITSET`, `REQUEUE`, `CMP_REQUEUE`, `WAKE_OP`; anything else `ENOSYS`.
   A thread's `set_robust_list` list is walked (owner-died + one wake) when it
-  exits, is ended or runs another program (`robust.rs`).
+  exits, is ended or runs another program (`robust.rs`): 2048 entries for a
+  thread that exits, as on Linux, and as many for all ended ones together.
 - Terminals (`kernel/src/tty/`, `process/linux/tty.rs`): one line discipline
   type serves the console window (kept with its root task, keys fed in when
   someone reads or polls) and pseudo-terminals (`/dev/ptmx` + `/dev/pts/N`).

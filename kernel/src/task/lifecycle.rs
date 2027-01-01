@@ -1,5 +1,6 @@
 //! Task exit, reaping and address-space reclamation.
 
+use super::robust::{release_held, release_robust, take_robust};
 use super::*;
 use crate::mem::AddressSpace;
 
@@ -238,43 +239,6 @@ pub fn close_exited_fds() {
         }
         drop(orphaned);
         drop(fds);
-    }
-}
-
-/// Give up the mutexes the finished task in `slot` held, if that is still to
-/// do. Its address space goes only when it is reaped.
-fn release_robust(slot: usize) {
-    let held = match TASKS.lock()[slot].as_mut() {
-        Some(task) if task.state == TaskState::Done => take_robust(task),
-        _ => None,
-    };
-    release_held(slot, held);
-}
-
-/// [`release_robust`] for every finished thread of `aspace`, which an
-/// `execve` is about to leave.
-pub fn release_robust_in(aspace: AddressSpace) {
-    for slot in 1..MAX_TASKS {
-        let ours = TASKS.lock()[slot]
-            .as_ref()
-            .is_some_and(|task| task.aspace == aspace);
-        if ours {
-            release_robust(slot);
-        }
-    }
-}
-
-/// The robust list of `task` and the address space it is in, once.
-fn take_robust(task: &mut Task) -> Option<(AddressSpace, u64)> {
-    let head = core::mem::take(&mut task.linux.robust_head);
-    (head != 0).then_some((task.aspace, head))
-}
-
-/// Walk the list [`take_robust`] gave for the task that is or was in `slot`,
-/// with the table unlocked and the address space still there.
-fn release_held(slot: usize, held: Option<(AddressSpace, u64)>) {
-    if let Some((aspace, head)) = held {
-        crate::process::linux::robust::release_dead(aspace, slot, head);
     }
 }
 

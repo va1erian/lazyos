@@ -331,9 +331,9 @@ impl Vfs {
                 return Some(FileKind::Dir);
             }
         }
-        match self.stat_path(path) {
-            Ok(meta) => Some(meta.kind),
-            Err(_) => self.leads_to_mount(path).then_some(FileKind::Dir),
+        match self.ancestor(path) {
+            Ok(meta) => Some(meta.map_or(FileKind::Dir, |meta| meta.kind)),
+            Err(_) => None,
         }
     }
 

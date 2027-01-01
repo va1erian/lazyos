@@ -460,6 +460,7 @@ pub(super) fn spawn_fork_inner(user_rsp: Option<u64>) -> Result<usize, &'static 
     if let Some(bump) = bump {
         set_bumps(Bump {
             aspace: child,
+            robust_left: crate::process::linux::robust::ROBUST_LIST_LIMIT,
             ..bump
         });
     }

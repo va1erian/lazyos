@@ -59,6 +59,7 @@ use crate::process as user_process;
 
 #[cfg(lazyos_perf)]
 mod blocksample;
+mod bumps;
 #[cfg(lazyos_tests)]
 pub mod chaos;
 pub mod childbell;
@@ -127,6 +128,7 @@ mod tls;
 pub(crate) mod preempt;
 #[cfg(not(lazyos_tests))]
 mod preempt;
+mod robust;
 mod runq;
 mod sched;
 mod schedule;
@@ -138,6 +140,8 @@ mod table;
 pub mod timerq;
 mod waiting;
 
+pub use bumps::register_bumps;
+use bumps::{bump_for_aspace, forget_bumps, set_bumps, with_bump, Bump};
 pub use console::*;
 pub use cwd::{cwd, set_cwd};
 pub use dethread::dethread;
@@ -158,6 +162,7 @@ pub use preempt::pending as resched_pending;
 pub use preempt::{
     exit_cpu, hand_off, interrupted_quiet_context, preempt_point, syscall_return_point,
 };
+pub use robust::release_robust_in;
 pub use sched::*;
 #[cfg(lazyos_tests)]
 pub use schedule::itimer_tick_for_test;
@@ -356,60 +361,6 @@ pub struct Task {
 
 type TableLock = Mutex<[Option<Task>; MAX_TASKS]>;
 static TASKS: table::TaskTable = table::TaskTable::new();
-/// Linux `brk`/`mmap` bump state, keyed by PML4 so threads share it.
-#[derive(Clone, Copy)]
-struct Bump {
-    aspace: AddressSpace,
-    /// Where the break started (the end of the image): `brk` never goes below.
-    brk_start: u64,
-    brk: u64,
-    mmap_next: u64,
-}
-
-static BUMPS: Mutex<Vec<Bump>> = Mutex::new(Vec::new());
-
-/// Register the shared bump state for a new address space whose break starts
-/// (and currently is) at `brk`. Updates an existing entry as well: freed PML4
-/// frames are recycled, so a stale entry must not leak into the new space.
-pub fn register_bumps(aspace: AddressSpace, brk: u64, mmap_next: u64) {
-    set_bumps(Bump {
-        aspace,
-        brk_start: brk,
-        brk,
-        mmap_next,
-    });
-}
-
-/// Install `bump` as its address space's state (see [`register_bumps`]).
-fn set_bumps(bump: Bump) {
-    let mut bumps = BUMPS.lock();
-    match bumps.iter_mut().find(|old| old.aspace == bump.aspace) {
-        Some(old) => *old = bump,
-        None => bumps.push(bump),
-    }
-}
-
-/// Drop the bump state of a torn-down address space.
-fn forget_bumps(aspace: AddressSpace) {
-    BUMPS.lock().retain(|bump| bump.aspace != aspace);
-}
-
-/// Run `f` on the current address space's bump state.
-fn with_bump<R>(f: impl FnOnce(&mut Bump) -> R) -> Option<R> {
-    let aspace = TASKS.lock()[current()].as_ref()?.aspace;
-    let mut bumps = BUMPS.lock();
-    bumps.iter_mut().find(|bump| bump.aspace == aspace).map(f)
-}
-
-/// The bump state of a given address space, if it has one.
-fn bump_for_aspace(aspace: AddressSpace) -> Option<Bump> {
-    BUMPS
-        .lock()
-        .iter()
-        .find(|bump| bump.aspace == aspace)
-        .copied()
-}
-
 pub(crate) fn kstack_top(index: usize) -> u64 {
     kstack::top_of(index)
 }

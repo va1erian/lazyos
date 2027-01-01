@@ -175,16 +175,6 @@ impl Vfs {
         }
     }
 
-    /// Whether a filesystem is mounted somewhere below `path`. Such a directory
-    /// can be gone through even where the volume it would be on has none: the
-    /// root need not hold a `/dev` for `/dev/shm`.
-    pub(super) fn leads_to_mount(&self, path: &Path) -> bool {
-        self.lock()
-            .mounts
-            .iter()
-            .any(|mount| mount.point.len() > path.len() && mount.point.starts_with(path))
-    }
-
     /// The short name of the filesystem holding `path` (`"ext2 (rw)"`, ...).
     pub fn mount_fs_name(&self, path: &str) -> Option<&'static str> {
         let table = self.lock();

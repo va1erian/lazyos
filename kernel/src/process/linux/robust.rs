@@ -26,7 +26,7 @@ const FUTEX_OWNER_DIED: u32 = 0x4000_0000;
 const FUTEX_TID_MASK: u32 = 0x3fff_ffff;
 /// Most list entries one exit walks (the kernel's `ROBUST_LIST_LIMIT`), so a
 /// corrupt or cyclic list cannot hold the exit up.
-const ROBUST_LIST_LIMIT: usize = 2048;
+pub const ROBUST_LIST_LIMIT: usize = 2048;
 
 /// `set_robust_list(head, len)`.
 pub(super) fn sys_set_robust_list(head: u64, len: u64) -> u64 {
@@ -56,13 +56,19 @@ pub(super) fn sys_get_robust_list(pid: u64, head_ptr: u64, len_ptr: u64) -> u64 
 /// or runs another program from here on.
 pub(super) fn release_own() {
     let head = task::linuxstate::with_extras(|extras| core::mem::take(&mut extras.robust_head));
-    walk(head.unwrap_or(0), task::current(), &Loaded);
+    walk(
+        head.unwrap_or(0),
+        task::current(),
+        ROBUST_LIST_LIMIT,
+        &Loaded,
+    );
 }
 
 /// Release what the dead thread `tid` of `space` held; `head` is its list.
-/// The address space is still whole. Never sleeps.
-pub fn release_dead(space: AddressSpace, tid: usize, head: u64) {
-    walk(head, tid, &Resident(space));
+/// The address space is still whole. Never sleeps, and looks at `limit` entries
+/// at most; the answer is how many it did.
+pub fn release_dead(space: AddressSpace, tid: usize, head: u64, limit: usize) -> usize {
+    walk(head, tid, limit, &Resident(space))
 }
 
 /// The memory a list is in. `None` ends a walk quietly, as on Linux: there is
@@ -75,26 +81,34 @@ trait Memory {
     fn wake_one(&self, addr: u64);
 }
 
-fn walk(head: u64, tid: usize, memory: &impl Memory) {
+/// An entry as the list holds it: bit 0 set marks a priority-inheritance mutex,
+/// whose word has another meaning (and which no program gets here).
+const PI: u64 = 1;
+
+/// Walk the list at `head`, and answer how many entries were looked at.
+fn walk(head: u64, tid: usize, limit: usize, memory: &impl Memory) -> usize {
     if head == 0 {
-        return;
+        return 0;
     }
     let (Some(first), Some(offset), Some(pending)) = (
         memory.pointer(head),
         memory.pointer(user_ptr::at(head, 8)),
         memory.pointer(user_ptr::at(head, 16)),
     ) else {
-        return;
+        return 0;
     };
-    let mut entry = first;
-    for _ in 0..ROBUST_LIST_LIMIT {
-        if entry == head || entry == 0 {
-            break;
+    let give_up = |entry: u64, pending: bool| {
+        if entry & PI == 0 {
+            release(memory, entry.wrapping_add(offset), tid, pending);
         }
-        let next = memory.pointer(entry);
+    };
+    let (mut entry, mut looked) = (first, 0);
+    while looked < limit && entry & !PI != head && entry & !PI != 0 {
+        looked += 1;
+        let next = memory.pointer(entry & !PI);
         // The entry being locked or unlocked right now is handled below.
-        if entry != pending {
-            release(memory, entry.wrapping_add(offset), tid, false);
+        if entry & !PI != pending & !PI {
+            give_up(entry, false);
         }
         crate::latency::window::poll_point();
         match next {
@@ -102,14 +116,15 @@ fn walk(head: u64, tid: usize, memory: &impl Memory) {
             None => break,
         }
     }
-    if pending != 0 {
-        release(memory, pending.wrapping_add(offset), tid, true);
+    if pending & !PI != 0 {
+        give_up(pending, true);
     }
+    looked
 }
 
 /// Mark the robust futex at `word` owner-dead if `tid` owns it. `pending`: it
-/// was being locked or unlocked. If it is free then, `tid` may have owed a wake
-/// for it, or been woken in place of another, so one waiter looks again.
+/// was being locked or unlocked. If nobody owns it then, `tid` may have owed a
+/// wake for it, or been woken in place of another, so one waiter looks again.
 fn release(memory: &impl Memory, word: u64, tid: usize, pending: bool) {
     if !word.is_multiple_of(4) {
         return;
@@ -117,7 +132,7 @@ fn release(memory: &impl Memory, word: u64, tid: usize, pending: bool) {
     let Some(value) = memory.word(word) else {
         return;
     };
-    if pending && value == 0 {
+    if pending && value & FUTEX_TID_MASK == 0 {
         memory.wake_one(word);
         return;
     }

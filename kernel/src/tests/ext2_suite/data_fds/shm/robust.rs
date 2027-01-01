@@ -149,6 +149,31 @@ pub fn swept() -> Result<(), String> {
     pair.end()
 }
 
+/// All dead threads of a process together have one list's worth of work done
+/// for them.
+pub fn many_lists() -> Result<(), String> {
+    use crate::process::linux::robust::ROBUST_LIST_LIMIT;
+    let pair = Pair::new()?;
+    task::register_bumps(pair.one.table, OWN, OWN);
+    let tids = [sleeper()?, sleeper()?];
+    let home = task::aspace_of(tids[0]).ok_or("no task")?;
+    for (tid, want) in tids.into_iter().zip([OWNER_DIED, tids[1] as u32]) {
+        // A ring takes all there is; its one word is held by this thread.
+        pair.set(32, tid as u32)?;
+        pair.two.store(ELSEWHERE + 64, &(BASE + 64).to_le_bytes())?;
+        map(&pair.one, BASE, MAP_SHARED, pair.fd)?;
+        pair.head(BASE + 64, 0)?;
+        enlist(tid, &pair.one);
+        mem::switch_to(home);
+        task::harness::finish(tid, KILLED);
+        task::harness::lend_aspace(tid, home);
+        let word = pair.get(32)?;
+        check!(word == want, "{word:#x} after {ROBUST_LIST_LIMIT} entries");
+    }
+    task::harness::reset();
+    pair.end()
+}
+
 /// Killed between two steps of a lock or unlock: the word is free and somebody
 /// may be owed a wake.
 pub fn pending() -> Result<(), String> {
@@ -156,6 +181,13 @@ pub fn pending() -> Result<(), String> {
     let (victim, next) = (sleeper()?, sleeper()?);
     let cases = [
         ("free", 0, 0, 0),
+        ("free after a death", OWNER_DIED, OWNER_DIED, 0),
+        (
+            "the same, wanted",
+            WAITERS | OWNER_DIED,
+            WAITERS | OWNER_DIED,
+            0,
+        ),
         ("taken", victim as u32, OWNER_DIED, 1),
         (
             "taken, wanted",
@@ -169,7 +201,7 @@ pub fn pending() -> Result<(), String> {
         pair.set(32, before)?;
         pair.head(OWN, BASE + 64)?;
         pair.wait_at(next, 32);
-        release_dead(pair.one.table, victim, OWN);
+        release_dead(pair.one.table, victim, OWN, 10);
         let (word, waiting) = (pair.get(32)?, hooks::total());
         check!(
             word == after && waiting == left,
@@ -186,7 +218,7 @@ pub fn pending() -> Result<(), String> {
 pub fn bad_lists() -> Result<(), String> {
     let pair = Pair::new()?;
     let tid = 77;
-    let walk = |head| release_dead(pair.one.table, tid, head);
+    let walk = |head| release_dead(pair.one.table, tid, head, 100);
     // No list, no memory, the kernel's memory, no address at all.
     let kernel = crate::mem::phys_view(crate::mem::PhysAddr::new(0), 8) as u64;
     let nowhere = [OWN + 1, OWN - PAGE_SIZE, kernel, 1 << 47, u64::MAX - 7, 8];
@@ -204,6 +236,17 @@ pub fn bad_lists() -> Result<(), String> {
     pair.head(BASE + 64, 0)?;
     walk(OWN);
     check!(pair.get(32)? == OWNER_DIED, "a ring");
+    check!(walk(OWN) == 100, "a ring has an end");
+    // An entry marked as priority inheritance is passed over, not the end.
+    pair.set(32, tid as u32)?;
+    pair.set(96, tid as u32)?;
+    pair.two
+        .store(ELSEWHERE + 64, &(BASE + 128).to_le_bytes())?;
+    pair.two.store(ELSEWHERE + 128, &OWN.to_le_bytes())?;
+    pair.head(BASE + 64 + 1, 0)?;
+    check!(walk(OWN) == 2, "two entries");
+    let words = (pair.get(32)?, pair.get(96)?);
+    check!(words == (tid as u32, OWNER_DIED), "marked: {words:x?}");
     // A word in private memory, which nobody is left to see.
     pair.one.store(OWN + 32, &(tid as u32).to_le_bytes())?;
     pair.one.store(OWN + 64, &OWN.to_le_bytes())?;

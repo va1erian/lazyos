@@ -82,10 +82,7 @@ impl wire::Server for Objects {
     }
 
     fn stat(&mut self, _cx: &Caller, name: String) -> Result<wire::ObjectInfo, Fault> {
-        let meta = fs::abi_stat(caller()?, &path_of(&name)?).map_err(fault)?;
-        if meta.kind != FileKind::File {
-            return Err(Fault::errno(Errno::INVAL));
-        }
+        let meta = object(&name)?;
         Ok(wire::ObjectInfo {
             size: meta.size,
             mode: u32::from(meta.mode & 0o7777),
@@ -137,6 +134,7 @@ impl wire::Server for Objects {
 
     fn set_mode(&mut self, _cx: &Caller, name: String, mode: u32) -> Result<(), Fault> {
         let (id, path, mode) = (caller()?, path_of(&name)?, mode_of(mode, 0o7777)?);
+        object(&name)?;
         fs::abi_setattr(id, &path, AttrRequest::Mode(mode))
             .map(|_| ())
             .map_err(fault)
@@ -145,6 +143,15 @@ impl wire::Server for Objects {
     fn remove(&mut self, _cx: &Caller, name: String) -> Result<(), Fault> {
         fs::abi_unlink(caller()?, &path_of(&name)?).map_err(fault)
     }
+}
+
+/// What is known of the object `name`; a directory somebody made is none.
+fn object(name: &str) -> Result<vfs::Meta, Fault> {
+    let meta = fs::abi_stat(caller()?, &path_of(name)?).map_err(fault)?;
+    if meta.kind != FileKind::File {
+        return Err(Fault::errno(Errno::INVAL));
+    }
+    Ok(meta)
 }
 
 /// The file behind `name`. One component, so nothing outside `/dev/shm` can

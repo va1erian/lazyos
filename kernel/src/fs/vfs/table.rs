@@ -41,7 +41,7 @@
 //! test can see none leaked.
 
 use alloc::borrow::Cow;
-use alloc::collections::{BTreeMap, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::string::String;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -68,6 +68,10 @@ pub(super) struct Table {
     pub(super) dentry: BTreeMap<(usize, String), Dentry>,
     /// `(mount index, inode number)` -> metadata.
     pub(super) inodes: BTreeMap<(usize, u64), Meta>,
+    /// `(mount index, relative path)` of directories that only lead to a mount:
+    /// the filesystem was asked and has none (`Vfs::ancestor`). A name that is
+    /// made or moved there ends it, as it does a [`Dentry`].
+    pub(super) bare: BTreeSet<(usize, String)>,
     pub(super) stats: CacheStats,
     /// Creation mask; see [`Vfs::set_umask`].
     pub(super) umask: u16,
@@ -137,6 +141,7 @@ impl Table {
             mounts: alloc::vec::Vec::new(),
             dentry: BTreeMap::new(),
             inodes: BTreeMap::new(),
+            bare: BTreeSet::new(),
             stats: CacheStats::default(),
             umask: 0o022,
             layout: 0,
@@ -186,6 +191,7 @@ impl Table {
             self.changes.pop_front();
         }
         self.changes.push_back((self.layout, point));
+        self.bare.clear();
     }
 
     /// Whether a mount or unmount since layout `since` covers `path` (its
