@@ -377,3 +377,38 @@ pub fn fabricated_entries() -> Result<(), String> {
         Ok(())
     })
 }
+
+/// Under `/proc`, and through `os.lazy.process.v1`, a confined task finds its
+/// own process and no other, not even its own user's.
+pub fn proc_shows_itself() -> Result<(), String> {
+    use crate::ipc::kernel_services::process;
+    const ENOENT: i64 = -2;
+    with_world(|| {
+        let other = crate::tests::parked::task()?;
+        credentials::set(other, Cred::new(USER_CRED.0, USER_CRED.1, 0, 0, 0));
+        let paths = ["", "/stat", "/status", "/comm", "/task"].map(|f| format!("/proc/{other}{f}"));
+        as_plain_user();
+        check!(process::list(0).contains(&other), "the user's list");
+        for path in &paths {
+            check!(opens(path, O_RDONLY), "the plain user cannot open {path}");
+        }
+        confine_as_user(RULES, &[])?;
+        for path in &paths {
+            let got = openat(path, O_RDONLY);
+            check!(got == ENOENT, "open {path}: {got}");
+        }
+        check!(
+            process::list(0).is_empty()
+                && process::describe(other, None).is_none()
+                && process::threads(other, 0).is_none(),
+            "the service tells of another process"
+        );
+        check!(process::describe(0, None).is_some(), "its own process");
+        for path in ["/proc", "/proc/self", "/proc/self/task"] {
+            check!(opens(path, O_RDONLY), "{path}");
+        }
+        check!(opens("/proc/sys/kernel/pid_max", O_RDONLY), "pid_max");
+        task::harness::finish(other, 0);
+        Ok(())
+    })
+}

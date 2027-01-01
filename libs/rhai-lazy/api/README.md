@@ -65,6 +65,7 @@ Kernel ACL scopes (interfaces no service receives) have no module.
 | [`sys::notify_events`](#sysnotify_events) | `os.lazy.notify.events.v1` |
 | [`sys::pkgd`](#syspkgd) | `os.lazy.pkgd.v1` |
 | [`sys::print_`](#sysprint_) | `os.lazy.print.v1` |
+| [`sys::process`](#sysprocess) | `os.lazy.process.v1` |
 | [`sys::messenger_registry`](#sysmessenger_registry) | `os.lazy.messenger.registry.v1` |
 | [`sys::shell`](#sysshell) | `os.lazy.shell.v1` |
 | [`sys::sysmond`](#syssysmond) | `os.lazy.sysmond.v1` |
@@ -775,6 +776,25 @@ The print spooler, `printd` (docs/printing-plan.md P6).
 | `new_job_info()` | struct `JobInfo` | a `JobInfo` at its zero value |
 
 - `STATE` = the `State` variants; `STATE_OPEN`, `STATE_QUEUED`, `STATE_SENDING`, `STATE_PRINTING`, `STATE_DONE`, `STATE_FAILED`, `STATE_CANCELED`
+
+## `sys::process`
+
+Interface `os.lazy.process.v1`, source [`process.rhai`](process.rhai).
+
+The processes of the system, and what the system says about itself
+
+| Function | IDL | About |
+|---|---|---|
+| `list(after)` | `List(after: U32) -> (pids: Array<U32>)` | The pids above `after`, lowest first, 256 at most. Start with 0 and go on |
+| `describe(pid)` | `Describe(pid: U32) -> (info: ProcessInfo)` | The process `pid`; 0 is the caller's own. `ESRCH` when there is none. |
+| `list_threads(pid, after)` | `ListThreads(pid: U32, after: U32) -> (tids: Array<U32>)` | The threads of process `pid` (0: the caller's own) above `after`, as in |
+| `describe_thread(pid, tid)` | `DescribeThread(pid: U32, tid: U32) -> (info: ProcessInfo)` | Thread `tid` of process `pid` (0: the caller's own). `ESRCH` when there is |
+| `system()` | `System() -> (info: SystemInfo)` | What the system says about itself. |
+| `new_owner_ids()` | struct `OwnerIds` | a `OwnerIds` at its zero value |
+| `new_process_info()` | struct `ProcessInfo` | a `ProcessInfo` at its zero value |
+| `new_system_info()` | struct `SystemInfo` | a `SystemInfo` at its zero value |
+
+- `RUN_STATE` = the `RunState` variants; `RUN_STATE_RUNNING`, `RUN_STATE_SLEEPING`, `RUN_STATE_DISK_WAIT`, `RUN_STATE_STOPPED`, `RUN_STATE_ZOMBIE`
 
 ## `sys::messenger_registry`
 

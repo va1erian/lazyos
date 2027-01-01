@@ -73,6 +73,7 @@ mod procattr;
 mod procctl;
 mod procfs;
 mod procinfo;
+mod procpid;
 mod resources;
 mod schedattr;
 mod select;
@@ -172,6 +173,7 @@ pub(crate) use native::{read_redirected, write_redirected};
 pub use fd::close_cloexec_fds;
 /// Descriptor 0 becomes `/dev/null` for an image that starts confined (`ipc::confine`).
 pub use fd::null_stdin;
+pub use misc::{HOST_NAME, OS_TYPE, RELEASE};
 
 /// Resolve an executable for a `spawnv` of a Linux-personality program: the
 /// named file, `/system/bin/<base>`, or a BusyBox applet alias, opened for

@@ -1,0 +1,98 @@
+service "os.lazy.process" implements os.lazy.process.v1;
+
+/// The processes of the system, and what the system says about itself
+/// (`docs/architecture/procfs.md`). The kernel itself serves this interface
+/// (`docs/architecture/kernel-services.md`), and the files under `/proc` are
+/// written from the same answers.
+///
+/// Anybody may ask which processes there are, whose children they are, what
+/// state they are in and how much they have run: `top` shows as much. Who a
+/// process belongs to and the name it runs under are told to its own user
+/// only; of another user's the ids are absent and the name is the kernel's own.
+/// Nothing here says where a process keeps its memory, which files it has open
+/// or what its arguments are.
+///
+/// A process is named by its pid. A pid is used again after its process is
+/// gone, so an answer is about the process that has the number at that moment.
+interface os.lazy.process.v1 {
+    default deadline=5s;
+
+    /// What a task is doing.
+    enum RunState {
+        Running,
+        // Waiting for something, until it comes or a signal does.
+        Sleeping,
+        // Waiting for a disk.
+        DiskWait,
+        // Stopped by a signal, until `SIGCONT`.
+        Stopped,
+        // Finished, not yet collected by its parent.
+        Zombie
+    }
+
+    /// The three ids of a user or a group (`docs/architecture/identity.md`).
+    struct OwnerIds {
+        real: U32 = 1,
+        effective: U32 = 2,
+        saved: U32 = 3
+    }
+
+    /// One process, or one thread of it.
+    struct ProcessInfo {
+        pid: U32 = 1,
+        // The thread described; the pid for the process itself.
+        tid: U32 = 2,
+        // The parent's pid; 0 is the kernel.
+        parent: U32 = 3,
+        // The process group and the session, each named by its leader's pid.
+        group: U32 = 4,
+        session: U32 = 5,
+        // A `RunState` ordinal; of a process, its first thread's.
+        state: U32 = 6,
+        // How many threads the process has, the first one included.
+        threads: U32 = 7,
+        // -20 (most CPU) to 19 (least).
+        nice: I32 = 8,
+        // CPU time used, in hundredths of a second; of a process, all its
+        // running threads'.
+        cpu_ticks: U64 = 9,
+        // At most 15 bytes.
+        name: String = 10,
+        // Absent for another user's process.
+        user: Option<OwnerIds> = 11,
+        owner_group: Option<OwnerIds> = 12
+    }
+
+    /// What the system says about itself.
+    struct SystemInfo {
+        // Every pid is below this.
+        pid_max: U32 = 1,
+        // How many threads there can be.
+        threads_max: U32 = 2,
+        // Linux's "tainted" bits: 0, as no foreign module can be loaded.
+        tainted: U64 = 3,
+        // What the boot loader passed to the kernel: nothing, on LazyOS.
+        command_line: String = 4,
+        os_type: String = 5,
+        release: String = 6,
+        host_name: String = 7
+    }
+
+    /// The pids above `after`, lowest first, 256 at most. Start with 0 and go on
+    /// with the last one received until none comes.
+    method List(after: U32 = 1) -> (pids: Array<U32> = 1) retry=safe;
+
+    /// The process `pid`; 0 is the caller's own. `ESRCH` when there is none.
+    method Describe(pid: U32 = 1) -> (info: ProcessInfo = 1) retry=safe;
+
+    /// The threads of process `pid` (0: the caller's own) above `after`, as in
+    /// `List`. `ESRCH` when there is no such process.
+    method ListThreads(pid: U32 = 1, after: U32 = 2) -> (tids: Array<U32> = 1) retry=safe;
+
+    /// Thread `tid` of process `pid` (0: the caller's own). `ESRCH` when there is
+    /// none.
+    method DescribeThread(pid: U32 = 1, tid: U32 = 2) -> (info: ProcessInfo = 1) retry=safe;
+
+    /// What the system says about itself.
+    method System() -> (info: SystemInfo = 1) retry=safe;
+}

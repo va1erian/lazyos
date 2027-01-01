@@ -42,6 +42,8 @@ use super::signal;
 use super::wait::CHILD_EXIT;
 use super::{Task, TaskState, KERNEL_TASK, MAX_TASKS, NEEDS_REDRAW, PENDING_CLOSE, TASKS};
 
+pub mod view;
+
 /// Failures of the group/session syscalls, mapped to errno by `process::linux`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupError {

@@ -2364,6 +2364,51 @@
     ]
   },
   {
+    "interface": "os.lazy.process.v1",
+    "interface_id": "0x39945535821ec9c5",
+    "methods": [
+      {
+        "name": "List",
+        "id": 220805025,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      },
+      {
+        "name": "Describe",
+        "id": 582948360,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      },
+      {
+        "name": "ListThreads",
+        "id": 99356674,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      },
+      {
+        "name": "DescribeThread",
+        "id": 1855255304,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      },
+      {
+        "name": "System",
+        "id": 254903484,
+        "oneway": false,
+        "deadline_ms": 5000,
+        "retry": "safe"
+      }
+    ],
+    "topics": [],
+    "services": [
+      "os.lazy.process"
+    ]
+  },
+  {
     "interface": "os.lazy.messenger.registry.v1",
     "interface_id": "0x51d501afec09806c",
     "methods": [

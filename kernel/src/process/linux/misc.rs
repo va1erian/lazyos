@@ -73,14 +73,19 @@ pub(super) fn sys_sched_getaffinity(mask: u64, len: u64) -> u64 {
     }
 }
 
+/// What `uname` and `/proc/sys/kernel` call the system.
+pub const OS_TYPE: &str = "LazyOS";
+pub const HOST_NAME: &str = "lazyos";
+pub const RELEASE: &str = "0.1.0";
+
 pub(super) fn sys_uname(buf: u64) -> u64 {
     // struct utsname: six 65-byte fields.
     let mut data = [0u8; 6 * 65];
     // The version field carries the source revision (`kernel/build.rs`).
     let fields = [
-        "LazyOS",
-        "lazyos",
-        "0.1.0",
+        OS_TYPE,
+        HOST_NAME,
+        RELEASE,
         env!("LAZYOS_REVISION"),
         super::abi::MACHINE,
         "unknown",

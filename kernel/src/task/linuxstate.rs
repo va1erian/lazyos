@@ -184,9 +184,9 @@ pub fn note_thread_signal() {
     });
 }
 
-/// How many thread-directed signals the calling task's process has sent.
-pub fn thread_signals() -> u64 {
-    with_extras_of(tgid(), |extras| extras.thread_signals).unwrap_or(0)
+/// How many thread-directed signals process `pid` has sent.
+pub fn thread_signals(pid: usize) -> u64 {
+    with_extras_of(pid, |extras| extras.thread_signals).unwrap_or(0)
 }
 
 /// The signal that ended `slot` (0 for a normal exit; tests and diagnostics).

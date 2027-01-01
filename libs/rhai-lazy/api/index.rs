@@ -211,6 +211,12 @@ pub static MODULES: &[ApiModule] = &[
         topics: &[],
     },
     ApiModule {
+        alias: "process",
+        interface: "os.lazy.process.v1",
+        source: include_str!("process.rhai"),
+        topics: &[],
+    },
+    ApiModule {
         alias: "messenger_registry",
         interface: "os.lazy.messenger.registry.v1",
         source: include_str!("messenger_registry.rhai"),

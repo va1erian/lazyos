@@ -2,17 +2,19 @@
 
 **What it is.** A few Messenger interfaces answered by the kernel, inside the
 caller's own call, instead of by a service task: `os.lazy.vfs.v1` (files by path:
-symbolic links and what goes with them) and `os.lazy.identity.v1` (the caller's
-own ids, [identity.md](identity.md)).
+symbolic links and what goes with them), `os.lazy.identity.v1` (the caller's own
+ids, [identity.md](identity.md)) and `os.lazy.process.v1` (the processes of the
+system, [procfs.md](procfs.md)).
 
 **Key files**
 
 | Path | Role |
 |---|---|
-| `idl/vfs.midl`, `idl/identity.midl` | The interfaces; client and server code are generated |
+| `idl/vfs.midl`, `idl/identity.midl`, `idl/process.midl` | The interfaces; client and server code are generated |
 | `kernel/src/ipc/kernel_services.rs` | The list of services, their registration at boot, the request a generated `dispatch` reads |
 | `kernel/src/ipc/kernel_services/vfs.rs` | The methods: a path resolved, then one `fs::abi_*` call |
 | `kernel/src/ipc/kernel_services/identity.rs` | The methods: one `credentials::change_ids` call each |
+| `kernel/src/ipc/kernel_services/process.rs` | The methods, and what a caller may be told |
 | `kernel/src/ipc/channels/served.rs` | A channel whose far side is a kernel function |
 | `kernel/src/tests/ipc_channel_suite/served.rs` | The channel's tests and soak |
 | `kernel/src/tests/ext2_suite/data_fds/symlinks/service.rs` | The interface's tests |

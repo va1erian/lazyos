@@ -74,6 +74,7 @@ channel, buffer or ring cannot be called from a script and is listed as such.
 | [`sys::notify_events`](notify_events.md) | `os.lazy.notify.events.v1` | What the shell sends an app about its toasts: `event` methods on the channel the app transferred with `Listen`. | [wire](../../idl/os.lazy.notify.events.v1.md) |
 | [`sys::pkgd`](pkgd.md) | `os.lazy.pkgd.v1` | The application package manager (`docs/packages.md`, phase 3 of the package system). | [wire](../../idl/os.lazy.pkgd.v1.md) |
 | [`sys::print_`](print_.md) | `os.lazy.print.v1` | The print spooler, `printd` (docs/printing-plan.md P6). | [wire](../../idl/os.lazy.print.v1.md) |
+| [`sys::process`](process.md) | `os.lazy.process.v1` | The processes of the system, and what the system says about itself (`docs/architecture/procfs.md`). | [wire](../../idl/os.lazy.process.v1.md) |
 | [`sys::shell`](shell.md) | `os.lazy.shell.v1` | LazyShell, the desktop shell (issue #157), published on Messenger under the name `os.lazy.shell`. | [wire](../../idl/os.lazy.shell.v1.md) |
 | [`sys::shell_tray`](shell_tray.md) | `os.lazy.shell.tray.v1` | The taskbar tray (docs/tray-plan.md), served by LazyShell on Messenger under the name `os.lazy.shell.tray`. | [wire](../../idl/os.lazy.shell.tray.v1.md) |
 | [`sys::shell_tray_events`](shell_tray_events.md) | `os.lazy.shell.tray.events.v1` | What the shell sends an app about its item: `event` methods on the channel the app transferred with `Set`. | [wire](../../idl/os.lazy.shell.tray.events.v1.md) |

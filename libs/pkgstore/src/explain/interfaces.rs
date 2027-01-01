@@ -173,6 +173,11 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
         "See your open windows, switch between them, open the start menu, launch apps and refresh the menu and desktop icons",
     ),
     ("os.lazy.sysmond.v1", LOW, "Read CPU and memory statistics"),
+    (
+        "os.lazy.process.v1",
+        LOW,
+        "See which programs are running",
+    ),
     ("os.lazy.timed.v1", LOW, "Read the time and the time zone"),
     (
         "os.lazy.messenger.topics.v1",

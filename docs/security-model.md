@@ -214,8 +214,9 @@ signal to another process
 ([`architecture/process-sandbox.md`](architecture/process-sandbox.md)). What
 it does *not* do: the app's own `files` stay consent text, a confined process
 is still the user's uid (the label, not ownership, protects the user's
-files), and the gaps listed on that page (no per-process `/proc`, a shared
-audit ring, a path-based gate) apply.
+files), and the gaps listed on that page (a shared audit ring, a path-based gate)
+apply. Under `/proc` it finds only its own process
+([`architecture/procfs.md`](architecture/procfs.md)).
 
 ---
 

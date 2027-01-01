@@ -100,6 +100,15 @@ linux_setuid_unprivileged_refused linux-abi the Linux personality has no WebAsse
 linux_setuid_privileged_drop_is_irreversible linux-abi the Linux personality has no WebAssembly ABI backend
 linux_setres_partial_and_unchanged linux-abi the Linux personality has no WebAssembly ABI backend
 linux_setuid_soak_never_widens linux-abi the Linux personality has no WebAssembly ABI backend
+proc_files_of_a_process fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_files_of_threads fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_states fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_names fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_other_users fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_system_files trusted hands the syscall surface kernel buffers, and needs linux-abi too
+proc_service_methods fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+proc_service_pages trusted hands the syscall surface kernel buffers, and needs linux-abi too
+proc_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 linux_ids_lower_and_return linux-abi the Linux personality has no WebAssembly ABI backend
 linux_ids_rules linux-abi the Linux personality has no WebAssembly ABI backend
 linux_ids_of_others fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -981,6 +990,7 @@ confine_creation_and_change trusted hands the syscall surface kernel buffers, an
 confine_ancestors_are_only_visible trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_dot_dot_and_dirfds trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_fabricated_entries trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_proc_shows_itself trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_symlinks trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_vfs_service trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_execve_and_native_programs trusted hands the syscall surface kernel buffers, and needs linux-abi too

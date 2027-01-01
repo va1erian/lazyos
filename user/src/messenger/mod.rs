@@ -30,6 +30,7 @@ pub mod client;
 mod endpoint;
 pub mod identity;
 mod message;
+pub mod process;
 mod types;
 pub mod vfs;
 pub mod waitset;

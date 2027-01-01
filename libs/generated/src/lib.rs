@@ -217,6 +217,11 @@ pub mod os_lazy_process_label_spawn_v1;
 #[rustfmt::skip]
 pub mod os_lazy_print_v1;
 
+#[cfg(feature = "process_v1")]
+/// `os.lazy.process.v1` (interface id `0x39945535821ec9c5`).
+#[rustfmt::skip]
+pub mod os_lazy_process_v1;
+
 #[cfg(feature = "messenger_registry_v1")]
 /// `os.lazy.messenger.registry.v1` (interface id `0x51d501afec09806c`).
 #[rustfmt::skip]

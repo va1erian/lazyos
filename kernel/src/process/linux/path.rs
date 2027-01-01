@@ -98,7 +98,8 @@ fn synthetic_dir(path: &str) -> bool {
     matches!(
         path,
         "/" | "/bin" | "/sbin" | "/usr" | "/dev" | "/dev/pts" | "/proc" | "/proc/self" | "/etc"
-    ) || super::etcmap::is_dir(path)
+    ) || super::procinfo::DIRS.contains(&path)
+        || super::etcmap::is_dir(path)
 }
 
 /// The data devices (`/dev/null` and friends, see [`open_device_fd`]).

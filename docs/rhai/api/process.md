@@ -1,0 +1,184 @@
+# `sys::process`
+
+The Rhai module for the Messenger interface `os.lazy.process.v1`. Wire-level reference: [os.lazy.process.v1](../../idl/os.lazy.process.v1.md).
+
+The processes of the system, and what the system says about itself
+(`docs/architecture/procfs.md`). The kernel itself serves this interface
+(`docs/architecture/kernel-services.md`), and the files under `/proc` are
+written from the same answers.
+
+Anybody may ask which processes there are, whose children they are, what
+state they are in and how much they have run: `top` shows as much. Who a
+process belongs to and the name it runs under are told to its own user
+only; of another user's the ids are absent and the name is the kernel's own.
+Nothing here says where a process keeps its memory, which files it has open
+or what its arguments are.
+
+A process is named by its pid. A pid is used again after its process is
+gone, so an answer is about the process that has the number at that moment.
+
+## Functions
+
+### `list(after)`
+
+`List(after: U32) -> (pids: Array<U32>)`
+
+The pids above `after`, lowest first, 256 at most. Start with 0 and go on
+with the last one received until none comes.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `after` | `U32` | int |
+
+Returns `pids`: `Array<U32>` (array of int).
+
+```rhai
+let result = sys::process::list(after);
+```
+
+### `describe(pid)`
+
+`Describe(pid: U32) -> (info: ProcessInfo)`
+
+The process `pid`; 0 is the caller's own. `ESRCH` when there is none.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `pid` | `U32` | int |
+
+Returns `info`: `ProcessInfo` (map (`ProcessInfo`)).
+
+```rhai
+let result = sys::process::describe(pid);
+```
+
+### `list_threads(pid, after)`
+
+`ListThreads(pid: U32, after: U32) -> (tids: Array<U32>)`
+
+The threads of process `pid` (0: the caller's own) above `after`, as in
+`List`. `ESRCH` when there is no such process.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `pid` | `U32` | int |
+| `after` | `U32` | int |
+
+Returns `tids`: `Array<U32>` (array of int).
+
+```rhai
+let result = sys::process::list_threads(pid, after);
+```
+
+### `describe_thread(pid, tid)`
+
+`DescribeThread(pid: U32, tid: U32) -> (info: ProcessInfo)`
+
+Thread `tid` of process `pid` (0: the caller's own). `ESRCH` when there is
+none.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `pid` | `U32` | int |
+| `tid` | `U32` | int |
+
+Returns `info`: `ProcessInfo` (map (`ProcessInfo`)).
+
+```rhai
+let result = sys::process::describe_thread(pid, tid);
+```
+
+### `system()`
+
+`System() -> (info: SystemInfo)`
+
+What the system says about itself.
+
+Returns `info`: `SystemInfo` (map (`SystemInfo`)).
+
+```rhai
+let result = sys::process::system();
+```
+
+## Types
+
+### `OwnerIds`
+
+The three ids of a user or a group (`docs/architecture/identity.md`).
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `real` | `U32` | int |
+| `effective` | `U32` | int |
+| `saved` | `U32` | int |
+
+```rhai
+let value = sys::process::new_owner_ids();
+```
+
+### `ProcessInfo`
+
+One process, or one thread of it.
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `pid` | `U32` | int |
+| `tid` | `U32` | int |
+| `parent` | `U32` | int |
+| `group` | `U32` | int |
+| `session` | `U32` | int |
+| `state` | `U32` | int |
+| `threads` | `U32` | int |
+| `nice` | `I32` | int |
+| `cpu_ticks` | `U64` | int |
+| `name` | `String` | string |
+| `user` | `Option<OwnerIds>` | map (`OwnerIds`) or () |
+| `owner_group` | `Option<OwnerIds>` | map (`OwnerIds`) or () |
+
+```rhai
+let value = sys::process::new_process_info();
+```
+
+### `SystemInfo`
+
+What the system says about itself.
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `pid_max` | `U32` | int |
+| `threads_max` | `U32` | int |
+| `tainted` | `U64` | int |
+| `command_line` | `String` | string |
+| `os_type` | `String` | string |
+| `release` | `String` | string |
+| `host_name` | `String` | string |
+
+```rhai
+let value = sys::process::new_system_info();
+```
+
+### `RunState`
+
+A string; the constants of this module are:
+
+- `RUN_STATE_RUNNING` = `"Running"`
+- `RUN_STATE_SLEEPING` = `"Sleeping"`
+- `RUN_STATE_DISK_WAIT` = `"DiskWait"`
+- `RUN_STATE_STOPPED` = `"Stopped"`
+- `RUN_STATE_ZOMBIE` = `"Zombie"`
+
+`RUN_STATE` is the array of all of them.
+
+## See also
+
+- [Messenger APIs for Rhai](index.md)
+- [msg: Messenger from Rhai](../msg.md)
+- [os.lazy.process.v1 on the wire](../../idl/os.lazy.process.v1.md)

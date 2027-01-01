@@ -21,6 +21,7 @@ mod memfd;
 mod msg;
 mod msg_gather;
 mod msg_gather_limits;
+pub(super) mod procs;
 mod ptyflow;
 mod readthrough;
 mod resources;

@@ -71,7 +71,7 @@ starts confined keeps only descriptors 0 to 2 and connected sockets.
 
 **Baseline.** A confined task may always read the data devices (`/dev/null`,
 `/dev/zero`, `/dev/full`, `/dev/random`, `/dev/urandom`; write to the first
-three) and the fabricated `/proc` (machine and own-process descriptions), and
+three) and the fabricated `/proc` (the machine and the task's own process), and
 stat `/`. The list is `filepolicy::baseline`. Everything else needs a rule.
 
 **Visibility.** A task may stat the ancestors of what it was granted (a
@@ -172,7 +172,8 @@ a program, a process or a socket, followed to the VFS.
   to one file, so making one needs the label's write grant on the existing
   name: whatever the new path is granted, the old one granted at least that.
 * **`/proc` is readable** (mount table, `cpuinfo`, `meminfo`): machine
-  information, no per-process entries exist.
+  information, and the confined task's own process. Another process is not
+  there, whoever's it is ([procfs.md](procfs.md)).
 * **Fabricated `/etc` entries** are judged by their Linux path, so granting
   `read:/etc/resolv.conf` grants the fabricated file whatever backs it.
 * **The label switch must happen after the image is loaded.** The child's

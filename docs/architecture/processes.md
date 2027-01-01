@@ -314,7 +314,8 @@ runnable by hand from BusyBox `sh` (see "Native programs from `sh`" below).
   hidden entry, as an orphan inode would; the next mount of an unclean `/data`
   reclaims it, and user calls cannot create a `.unlinked-` name (`EINVAL`). Writes on a read-only device answer
   `EROFS` from the write, not from `open`.
-- **Inspection** (issue #348). `/proc/mounts`, `/proc/self/mounts` and
+- **Inspection** (issue #348). Processes are described by `/proc/<pid>` and
+  `os.lazy.process.v1` ([procfs.md](procfs.md)). `/proc/mounts`, `/proc/self/mounts` and
   `/proc/self/mountinfo` are fabricated by `process/linux/procfs.rs` from
   `fs::abi_mounts()` each time they are opened (source, mount point, type,
   `ro`/`rw`; a filesystem's `name()` ending in `(ro)` marks a read-only mount),
