@@ -165,10 +165,9 @@ the disk's slot for such an inode is dead or never used (no link count: an `unli
 leaves links 0 and a deletion time, and a failed `create` or `mkdir` writes its inode
 dead before it frees the number, `Ext2::abandon_inode`, so no commit puts a
 live-looking inode in a free slot), nothing durable names it, and a second
-name leaves it where its first one already was, in the "entry naming an inode whose
-initialisation was lost" class. Every path that writes an inode-table block removes
-the inodes in it first (a full writeback, a piece of a piecewise commit, an
-`fsync`'s patched slot), a piecewise commit's snapshot forgets all of them (its
+name leaves it where its first one already was. Every path that writes an inode-table block removes
+the inodes in it first (a full writeback, a piece of a piecewise commit, a
+slot patched for an `fsync` or a barrier, its own or a neighbour's), a piecewise commit's snapshot forgets all of them (its
 pieces write an older version of blocks at times of their own), and a journaled
 volume keeps none. Without this, WebKit's blob storage, which creates a body's file
 and links it a moment later, paid a writeback of the file's data and a device flush
@@ -206,13 +205,17 @@ reaches the disk, so the subset is widened by its dependencies:
   taken from the cache (one read and one write); the neighbours' newer
   inodes, and the pointers in them, stay in the cache with their data. The
   cached block stays dirty until a full writeback.
-- **Other operations' directory entries may land without their inodes.** The
-  directory blocks written (all unowned dirty ones for `fsync`, the touched
-  ones for a barrier) can carry entries of operations whose inodes are not
-  written. That is the documented "entry naming an inode whose initialisation
-  was lost" (and a parent link count too low after a `mkdir`), which `repair`
-  fixes; the inode bitmap is always written first, and freed inodes are
-  written zeroed before their bit clears, so it never names a free or stale one.
+- **New inodes go along, without their data.** The directory blocks written
+  (all unowned dirty ones for `fsync`, the touched ones for a barrier) can name
+  files other operations made a moment ago. Every inode the disk has none of
+  yet is therefore written first, in a state that stands alone: a regular file
+  is empty there until its own data is written (`cache/fresh.rs`). Without
+  this, a machine switched off within 5 s of making a file could come back to a
+  name whose inode was never written, which nothing could open, write or
+  replace until the image was rebuilt (`logd` and `pkgd` then kept nothing in
+  `/logs`). A link to a file that went along pays its barrier again, as its
+  count is on the disk: one made right after the file still does not. A slot that is alive on the disk is never replaced this way.
+  `cargo test -p ext2fs new_names` cuts the power after every call.
 - Not the superblock and not the frees: counters that disagree with the
   bitmaps are a state `repair` handles, and frees stay deferred to the commit.
 
@@ -318,7 +321,8 @@ leaves between two syncs mounts as *not cleanly unmounted*, and is logged.
   descriptors and superblock that disagree with the bitmaps; link counts and
   `i_blocks` out of step; a directory size that disagrees with its blocks; a
   directory entry naming an inode whose initialisation did not land (it reads
-  as an unsupported type), or whose deletion landed ahead of the entry's
+  as an unsupported type; only within one writeback, when a directory's inode
+  lands with a new block ahead of an inode in a later table block), or whose deletion landed ahead of the entry's
   removal (no links, a deletion time); a renamed file under both names (link
   count two, exactly as on an uncached mount); a moved directory under both
   names, or under its new name with `..` still naming the old parent; a

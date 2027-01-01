@@ -72,6 +72,7 @@ impl Ext2 {
 
     /// Free inode `ino`, now or at the next commit.
     pub(super) fn free_inode(&self, ino: u32, is_dir: bool) -> Result<(), Ext2Error> {
+        self.forget_new_inode(ino);
         if !self.defer_frees {
             return self.release_inode(ino, is_dir);
         }
@@ -133,6 +134,14 @@ impl Ext2 {
         self.cache
             .as_ref()
             .is_some_and(|cache| cache.lock().has_journal())
+    }
+
+    /// The last name of inode `ino` is gone: if it is a new one, no writeback
+    /// takes it along any more (`cache/fresh.rs`).
+    pub(super) fn forget_new_inode(&self, ino: u32) {
+        if let Some(cache) = &self.cache {
+            cache.lock().inode_is_nameless(ino);
+        }
     }
 
     /// Return every pending free to its bitmap. One bad entry (a double free

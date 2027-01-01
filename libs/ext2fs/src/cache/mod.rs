@@ -133,6 +133,8 @@ pub(crate) struct BlockCache {
     touched_inodes: BTreeSet<u32>,
     /// Inodes allocated and not written back since ([`fresh`]).
     fresh_inodes: BTreeSet<u32>,
+    /// Inodes whose slot on the disk may still be dead ([`fresh`]).
+    unwritten: BTreeSet<u32>,
     /// The piecewise writeback in progress, if any.
     snapshot: Option<piecewise::Snapshot>,
     /// How far the piecewise commit that `snapshot` belongs to has come
@@ -173,6 +175,7 @@ impl BlockCache {
             touched: BTreeSet::new(),
             touched_inodes: BTreeSet::new(),
             fresh_inodes: BTreeSet::new(),
+            unwritten: BTreeSet::new(),
             snapshot: None,
             commit: None,
             stats: CacheStats::default(),

@@ -72,10 +72,11 @@ impl Volume {
 #[test]
 fn a_file_made_just_now_is_linked_without_writing_anything() {
     let v = Volume::new(64);
+    // Made first: its barrier would take a new file's inode along.
+    v.fs.mkdir("/d", 0o755, Owner::ROOT).unwrap();
     v.put("/f", 7);
     assert_eq!(v.link_writes("/f", "/g"), 0);
-    // A third name, and one in another directory: still nothing is written.
-    v.fs.mkdir("/d", 0o755, Owner::ROOT).unwrap();
+    // A third name, in another directory: still nothing is written.
     assert_eq!(v.link_writes("/f", "/d/h"), 0);
     assert_eq!(v.fs.link_count("/f").unwrap(), 3);
     for name in ["/f", "/g", "/d/h"] {
@@ -113,15 +114,19 @@ fn a_file_a_writeback_has_written_keeps_the_barrier() {
 }
 
 #[test]
-fn another_files_fsync_leaves_this_one_fresh() {
+fn another_files_fsync_takes_this_ones_inode_along() {
     let v = Volume::new(64);
     v.put("/a", 1);
     v.put("/b", 2);
     let handle = v.fs.open_file("/a").unwrap();
     v.fs.sync_file(handle).unwrap();
-    // `/a`'s inode went alone; `/b`'s slot is still the disk's own.
+    // `/a`'s directory block names `/b` too, so `/b`'s inode went with it
+    // (`new_names.rs`): its count is on the disk and a second name is ordered.
     assert!(v.link_writes("/a", "/a2") > 0);
-    assert_eq!(v.link_writes("/b", "/b2"), 0);
+    assert!(v.link_writes("/b", "/b2") > 0);
+    // One made since is on no disk.
+    v.put("/c", 3);
+    assert_eq!(v.link_writes("/c", "/c2"), 0);
 }
 
 #[test]

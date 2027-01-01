@@ -253,6 +253,9 @@ impl Ext2 {
             return self.discard_orphan(parent_ino, &mut parent, name, child_ino, &mut child);
         }
         self.remove_entry(parent_ino, &mut parent, name)?;
+        if le16(&child, INO_LINKS) <= 1 {
+            self.forget_new_inode(child_ino);
+        }
         // The entry must be on the disk before the count drops (or the inode
         // is freed): a cut in between then leaves a count too high, never one
         // below its names (see [`Ext2::barrier`]).
