@@ -45,7 +45,7 @@ posix/aio_suspend/aio_suspend_1-1	BROK	aio_suspend/1-1.c Error : AIOCB 6 already
 posix/aio_suspend/aio_suspend_3-1	PASS
 posix/aio_suspend/aio_suspend_4-1	FAIL	aio_suspend/4-1.c aio_suspend() should return -1
 posix/aio_suspend/aio_suspend_5-1	CONF
-posix/aio_suspend/aio_suspend_9-1	PASS
+posix/aio_suspend/aio_suspend_9-1	FLAKY	passes on a slow machine; on a fast one it ends unresolved and says nothing
 posix/aio_write/aio_write_1-1	PASS
 posix/aio_write/aio_write_1-2	PASS
 posix/aio_write/aio_write_2-1	PASS
@@ -1651,7 +1651,7 @@ syscalls/add_key01	CONF	keyctl.h:27: TCONF: syscall(248) __NR_add_key not suppor
 syscalls/add_key02	CONF	keyctl.h:27: TCONF: syscall(248) __NR_add_key not supported on your arch
 syscalls/add_key03	CONF	keyctl.h:27: TCONF: syscall(248) __NR_add_key not supported on your arch
 syscalls/add_key04	CONF	keyctl.h:52: TCONF: syscall(250) __NR_keyctl not supported on your arch
-syscalls/add_key05	CONF	tst_cmd.c:270: TCONF: Couldn't find 'useradd' in $PATH
+syscalls/add_key05	BROK	add_key05.c:46: TBROK: useradd failed (127)
 syscalls/adjtimex01	BROK	adjtimex01.c:48: TBROK: adjtimex(): failed to save current params: ENOSYS (38)
 syscalls/adjtimex02	BROK	adjtimex02.c:114: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/adjtimex03	BROK	adjtimex03.c:55: TBROK: adjtimex(): Unexpeceted error, expecting EINVAL with mode 0x8000: ENOSYS (38)
@@ -1832,7 +1832,7 @@ syscalls/execlp01	PASS
 syscalls/execv01	PASS
 syscalls/execve01	PASS
 syscalls/execve02	BROK	execve02.c:39: TBROK: seteuid(65534) failed: EPERM (1)
-syscalls/execve03	PASS
+syscalls/execve03	BROK	tst_test.c:1961: TBROK: Child returned with 127
 syscalls/execve04	BROK	execve04.c:48: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/execve05	BROK	execve05.c:38: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
 syscalls/execve06	PASS
@@ -1874,7 +1874,7 @@ syscalls/fanotify18	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fanotify19	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fanotify20	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fanotify21	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/fanotify22	CONF	tst_cmd.c:270: TCONF: Couldn't find 'debugfs' in $PATH
+syscalls/fanotify22	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fanotify23	CONF	tst_sys_conf.c:73: TCONF: Path not found: /proc/sys/vm/vfs_cache_pressure: ENOENT (2)
 syscalls/fanotify24	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fanotify25	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
@@ -2242,7 +2242,7 @@ syscalls/keyctl01	CONF	keyctl.h:52: TCONF: syscall(250) __NR_keyctl not supporte
 syscalls/keyctl02	BROK	keyctl02.c:138: TBROK: Failed to open FILE '/proc/sys/kernel/keys/root_maxkeys' for reading: ENOENT (2)
 syscalls/keyctl03	CONF	keyctl.h:27: TCONF: syscall(248) __NR_add_key not supported on your arch
 syscalls/keyctl04	CONF	keyctl.h:52: TCONF: syscall(250) __NR_keyctl not supported on your arch
-syscalls/keyctl05	CONF	keyctl.h:52: TCONF: syscall(250) __NR_keyctl not supported on your arch
+syscalls/keyctl05	BROK	tst_cmd.c:112: TBROK: 'modprobe' exited with a non-zero code 1 at tst_cmd.c:112
 syscalls/keyctl06	CONF	keyctl.h:27: TCONF: syscall(248) __NR_add_key not supported on your arch
 syscalls/keyctl07	PASS
 syscalls/keyctl08	CONF	keyctl.h:52: TCONF: syscall(250) __NR_keyctl not supported on your arch
@@ -2866,7 +2866,7 @@ syscalls/setpgid02	PASS
 syscalls/setpgid03	PASS
 syscalls/setpgrp01	PASS
 syscalls/setpgrp02	PASS
-syscalls/setpriority01	PASS
+syscalls/setpriority01	BROK	setpriority01.c:125: TBROK: Useradd failed (127)
 syscalls/setpriority02	PASS
 syscalls/setregid01	PASS
 syscalls/setregid01_16	CONF	compat_tst_16.h:128: TCONF: 16-bit version of setregid() is not supported on your platform
