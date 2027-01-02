@@ -64,6 +64,7 @@ errnos! {
     DEADLK = EDEADLK, "the call would deadlock";
     NAMETOOLONG = ENAMETOOLONG, "name too long";
     NOSYS = ENOSYS, "not implemented";
+    NODATA = ENODATA, "no such attribute";
     BADMSG = EBADMSG, "malformed message";
     MSGSIZE = EMSGSIZE, "message too large";
     NOTSUP = ENOTSUP, "not supported";

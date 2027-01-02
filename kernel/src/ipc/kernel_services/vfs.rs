@@ -1,5 +1,5 @@
 //! `os.lazy.vfs.v1` (`idl/vfs.midl`): symbolic links, FIFOs (`fifo.rs`),
-//! copies (`copy.rs`) and what goes with them, for programs that speak Messenger instead of Linux calls.
+//! copies (`copy.rs`), extended attributes (`xattr.rs`) and what goes with them, for programs that speak Messenger instead of Linux calls.
 //!
 //! Every method is the same two steps as its Linux call, through the same
 //! functions: [`fs::abi_follow`] turns the path into one without links, as the
@@ -22,6 +22,7 @@ use crate::process::fsops;
 
 mod copy;
 mod fifo;
+mod xattr;
 
 /// The registry name.
 pub const NAME: &str = wire::SERVICE_NAME;
@@ -68,12 +69,7 @@ impl wire::Server for Files {
         follow_last: bool,
     ) -> Result<wire::NodeInfo, Fault> {
         let id = caller()?;
-        let last = if follow_last {
-            Last::Follow
-        } else {
-            Last::Keep
-        };
-        let place = follow(id, &path, last)?;
+        let place = follow(id, &path, last(follow_last))?;
         fs::abi_stat(id, &place)
             .map(|meta| info(&meta))
             .map_err(fault)
@@ -134,6 +130,49 @@ impl wire::Server for Files {
     ) -> Result<u64, Fault> {
         copy::range(&source, source_at, &target, target_at, length)
     }
+
+    fn get_attribute(
+        &mut self,
+        _cx: &Caller,
+        path: String,
+        name: String,
+        follow_last: bool,
+        offset: u32,
+    ) -> Result<wire::GetAttributeReply, Fault> {
+        xattr::get(&path, &name, follow_last, offset)
+    }
+
+    fn list_attributes(
+        &mut self,
+        _cx: &Caller,
+        path: String,
+        follow_last: bool,
+        after: String,
+    ) -> Result<Vec<String>, Fault> {
+        xattr::list(&path, follow_last, &after)
+    }
+
+    fn set_attribute(
+        &mut self,
+        _cx: &Caller,
+        path: String,
+        name: String,
+        value: Vec<u8>,
+        mode: u32,
+        follow_last: bool,
+    ) -> Result<(), Fault> {
+        xattr::set(&path, &name, &value, mode, follow_last)
+    }
+
+    fn remove_attribute(
+        &mut self,
+        _cx: &Caller,
+        path: String,
+        name: String,
+        follow_last: bool,
+    ) -> Result<(), Fault> {
+        xattr::remove(&path, &name, follow_last)
+    }
 }
 
 /// Who is asking. A task that serves a disk may not wait for a filesystem
@@ -154,6 +193,15 @@ pub(super) fn follow(id: Id, path: &str, last: Last) -> Result<String, Fault> {
         return Err(Fault::errno(Errno::INVAL));
     }
     fs::abi_follow(id, "/", path, last).map_err(fault)
+}
+
+/// What becomes of a link in the last place.
+pub(super) fn last(follow: bool) -> Last {
+    if follow {
+        Last::Follow
+    } else {
+        Last::Keep
+    }
 }
 
 pub(super) fn fault(error: FsError) -> Fault {

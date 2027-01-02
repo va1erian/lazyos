@@ -51,6 +51,8 @@ pub(super) const FEATURE_RO_SPARSE_SUPER: u32 = 0x0001;
 pub(super) const FEATURE_RO_LARGE_FILE: u32 = 0x0002;
 /// Compat feature: the volume has a journal (`s_journal_inum` names its inode).
 pub(super) const FEATURE_COMPAT_HAS_JOURNAL: u32 = 0x0004;
+/// Compat feature: inodes may own extended-attribute blocks.
+pub(super) const FEATURE_COMPAT_EXT_ATTR: u32 = 0x0008;
 /// Incompat feature: the journal holds committed work the next mount replays.
 pub(super) const FEATURE_INCOMPAT_RECOVER: u32 = 0x0004;
 /// The inode ext2/3/4 give an internal journal.
@@ -106,7 +108,8 @@ pub(super) const INO_BLOCKS: usize = 0x1C;
 pub(super) const INO_FLAGS: usize = 0x20;
 pub(super) const INO_BLOCK: usize = 0x28;
 pub(super) const INO_GENERATION: usize = 0x64;
-/// `i_file_acl`: an extended-attribute block the block map does not name.
+/// `i_file_acl`: the inode's extended-attribute block (`xattr.rs`), which the
+/// block map does not name.
 pub(super) const INO_FILE_ACL: usize = 0x68;
 pub(super) const INO_DIR_ACL: usize = 0x6C;
 

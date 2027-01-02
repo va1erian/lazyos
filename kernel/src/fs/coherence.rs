@@ -94,7 +94,8 @@ pub(super) fn may_have_changed<T>(result: &Result<T, FsError>) -> bool {
             | FsError::ReadOnly
             | FsError::NameTooLong
             | FsError::CrossDevice
-            | FsError::Loop)
+            | FsError::Loop
+            | FsError::NoAttribute)
     )
 }
 

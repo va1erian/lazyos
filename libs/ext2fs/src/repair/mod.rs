@@ -64,12 +64,11 @@ pub use report::{Listed, RepairError, RepairReport, LISTED};
 /// per cycle of unreachable directories); past this the volume is refused.
 const MAX_ROUNDS: usize = 16;
 
-/// `s_feature_compat`, and the compatible features the repair understands:
-/// directory preallocation changes nothing it looks at. Anything else (a
-/// journal, a resize inode, extended attributes) may own blocks the repair
+/// The compatible features the repair understands: directory preallocation
+/// changes nothing it looks at, and it claims the journal and extended
+/// attributes. Anything else (a resize inode) may own blocks the repair
 /// cannot see, so it would call them leaked.
-const SB_FEATURE_COMPAT: usize = 0x5C;
-const KNOWN_COMPAT: u32 = 0x0001 | FEATURE_COMPAT_HAS_JOURNAL;
+const KNOWN_COMPAT: u32 = 0x0001 | FEATURE_COMPAT_HAS_JOURNAL | FEATURE_COMPAT_EXT_ATTR;
 
 /// The directory under the root that fsck links unreachable inodes into
 /// (`format` creates it).

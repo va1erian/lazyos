@@ -168,6 +168,7 @@ impl Ext2 {
         put32(&mut inode, INO_SIZE, 0);
         put32(&mut inode, INO_BLOCKS, 0);
         put32(&mut inode, INO_DIR_ACL, 0);
+        put32(&mut inode, INO_FILE_ACL, 0);
         inode[INO_BLOCK..INO_BLOCK + BLOCK_SLOTS as usize * 4].fill(0);
         self.write_inode(ino, &inode)?;
         let index = ino - 1;

@@ -170,6 +170,7 @@ mod vfsfd;
 mod wait;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod wasi;
+mod xattr;
 
 pub use elf::{load_image, nul_terminated};
 #[cfg(lazyos_tests)]

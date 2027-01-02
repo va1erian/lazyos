@@ -268,7 +268,8 @@ granted path what the rules refuse through the old one. The reserved
 `AT_EMPTY_PATH` `ENOENT`, as Linux does for a caller without
 `CAP_DAC_READ_SEARCH`. Symbolic links are stored on the same two
 filesystems: [symlinks.md](symlinks.md). So are FIFOs, which no file operation
-opens: [fifos.md](fifos.md).
+opens: [fifos.md](fifos.md). Both keep extended attributes too:
+[xattrs.md](xattrs.md).
 
 `Meta::nlink` is the filesystem's count (`stat`, `fstatat`, `statx` report
 it; `1` where nothing counts): a file's names, a directory's `.`, its entry in

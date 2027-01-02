@@ -56,6 +56,8 @@ pub const EDEADLK: i64 = 35;
 pub const ENAMETOOLONG: i64 = 36;
 /// Not implemented (and every call on a host without the gate).
 pub const ENOSYS: i64 = 38;
+/// There is no extended attribute of that name.
+pub const ENODATA: i64 = 61;
 /// A malformed message.
 pub const EBADMSG: i64 = 74;
 /// `recv` discarded the message it took off the queue (too big for the

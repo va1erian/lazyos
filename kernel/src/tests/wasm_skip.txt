@@ -1128,6 +1128,7 @@ confine_vfs_service trusted hands the syscall surface kernel buffers, and needs 
 confine_shared_memory trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_message_queues trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_file_watches trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_attributes trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_execve_and_native_programs trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_native_filesystem_calls trusted hands the syscall surface kernel buffers
 confine_unconfined_are_untouched trusted hands the syscall surface kernel buffers, and needs linux-abi too
@@ -1277,6 +1278,28 @@ linux_fifo_atomic_writev trusted hands the syscall surface kernel buffers, and n
 linux_fifo_cloexec_and_o_path trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_fifo_signal_loses_no_data trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_fifo_full_table_lets_nobody_in trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_round_trip trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_flags_and_names trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_bad_buffers trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_links trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_descriptors trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_made_up_files trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_survives_remount trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_read_only_volume trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_changes_are_told trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_permissions trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_owners_of_names trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_kinds_of_nodes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_sticky_directory trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_search_permission trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_follows_the_file trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_full_block trusted hands the syscall surface kernel buffers, and needs linux-abi too
+vfs_service_xattr_methods trusted hands the syscall surface kernel buffers, and needs linux-abi too
+vfs_service_xattr_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+vfs_service_xattr_as_its_caller trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_soak_changes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_xattr_soak_files trusted hands the syscall surface kernel buffers, and needs linux-abi too
+vfs_service_xattr_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_inotify_entries trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_inotify_contents trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_inotify_attributes trusted hands the syscall surface kernel buffers, and needs linux-abi too

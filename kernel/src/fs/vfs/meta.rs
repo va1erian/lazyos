@@ -212,6 +212,8 @@ pub enum FsError {
     /// A symbolic link where none is followed, or too many of them
     /// (`ELOOP`).
     Loop,
+    /// The file has no extended attribute of that name (`ENODATA`).
+    NoAttribute,
 }
 
 impl FsError {
@@ -235,6 +237,7 @@ impl FsError {
             FsError::TooManyLinks => "too many links",
             FsError::CrossDevice => "invalid cross-device link",
             FsError::Loop => "too many levels of symbolic links",
+            FsError::NoAttribute => "no such attribute",
         }
     }
 }

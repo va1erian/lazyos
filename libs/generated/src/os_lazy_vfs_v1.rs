@@ -43,6 +43,13 @@ pub const FIFO_ACCESS_WRITE: u32 = 1;
 /// `FifoAccess::Both` wire value.
 pub const FIFO_ACCESS_BOTH: u32 = 2;
 
+/// `AttributeMode::Any` wire value.
+pub const ATTRIBUTE_MODE_ANY: u32 = 0;
+/// `AttributeMode::Create` wire value.
+pub const ATTRIBUTE_MODE_CREATE: u32 = 1;
+/// `AttributeMode::Replace` wire value.
+pub const ATTRIBUTE_MODE_REPLACE: u32 = 2;
+
 /// What a name refers to.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NodeInfo {
@@ -181,6 +188,34 @@ pub const METHOD_COPYRANGE_DEADLINE: libmessenger::client::Deadline = libmesseng
 /// Whether a client resends `CopyRange` to a restarted service after the peer died
 /// handling it (`retry` in the `.midl`; `Never` unless stated).
 pub const METHOD_COPYRANGE_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
+/// `GetAttribute` method id.
+pub const METHOD_GETATTRIBUTE: u32 = 1900852173;
+/// How long a client waits for `GetAttribute`'s reply: at most 30000 ms (`deadline` in the `.midl`).
+pub const METHOD_GETATTRIBUTE_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(30000);
+/// Whether a client resends `GetAttribute` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_GETATTRIBUTE_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Safe;
+/// `ListAttributes` method id.
+pub const METHOD_LISTATTRIBUTES: u32 = 655106488;
+/// How long a client waits for `ListAttributes`'s reply: at most 30000 ms (`deadline` in the `.midl`).
+pub const METHOD_LISTATTRIBUTES_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(30000);
+/// Whether a client resends `ListAttributes` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_LISTATTRIBUTES_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Safe;
+/// `SetAttribute` method id.
+pub const METHOD_SETATTRIBUTE: u32 = 327499049;
+/// How long a client waits for `SetAttribute`'s reply: at most 30000 ms (`deadline` in the `.midl`).
+pub const METHOD_SETATTRIBUTE_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(30000);
+/// Whether a client resends `SetAttribute` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_SETATTRIBUTE_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
+/// `RemoveAttribute` method id.
+pub const METHOD_REMOVEATTRIBUTE: u32 = 263411143;
+/// How long a client waits for `RemoveAttribute`'s reply: at most 30000 ms (`deadline` in the `.midl`).
+pub const METHOD_REMOVEATTRIBUTE_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(30000);
+/// Whether a client resends `RemoveAttribute` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_REMOVEATTRIBUTE_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
 
 /// Make a symbolic link at `path` holding `target`, which is stored as
 /// given (1 to 4095 bytes) and need not name anything. `EEXIST` for a name
@@ -715,6 +750,242 @@ pub fn decode_copy_range_reply(body: &[u8]) -> Result<CopyRangeReply, Error> {
     Ok(out)
 }
 
+/// The value of the extended attribute `name` of `path`
+/// (`docs/architecture/xattrs.md`), of a link in the last place itself
+/// unless `follow` is set. `ENODATA` when it has none of that name or the
+/// caller may not know; `ENOTSUP` for a name that does not begin with
+/// `user.`, `trusted.` or `security.`, and on a filesystem without
+/// attributes. A `user.` one needs read permission to the file. `length` is
+/// the whole value's; `value` is its bytes from `offset`, 16 KiB at most.
+/// A longer one (ext2 holds none) is read in parts, and somebody may change
+/// it between two of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GetAttributeArgs {
+    pub path: alloc::string::String,
+    pub name: alloc::string::String,
+    pub follow: bool,
+    pub offset: u32,
+}
+
+pub fn encode_get_attribute_args(value: &GetAttributeArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.string(1, &value.path)?;
+    target.string(2, &value.name)?;
+    target.bool(3, value.follow)?;
+    target.u32(4, value.offset)?;
+    Ok(target.finish())
+}
+
+pub fn decode_get_attribute_args(body: &[u8]) -> Result<GetAttributeArgs, Error> {
+    let mut out = GetAttributeArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.path = field.as_str()?.into();
+            }
+            2 => {
+                out.name = field.as_str()?.into();
+            }
+            3 => {
+                out.follow = field.as_bool()?;
+            }
+            4 => {
+                out.offset = field.as_u32()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GetAttributeReply {
+    pub value: alloc::vec::Vec<u8>,
+    pub length: u32,
+}
+
+pub fn encode_get_attribute_reply(value: &GetAttributeReply) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.bytes(1, &value.value)?;
+    target.u32(2, value.length)?;
+    Ok(target.finish())
+}
+
+pub fn decode_get_attribute_reply(body: &[u8]) -> Result<GetAttributeReply, Error> {
+    let mut out = GetAttributeReply::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.value = field.as_bytes().to_vec();
+            }
+            2 => {
+                out.length = field.as_u32()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// The first names after `after`, in byte order, of the extended
+/// attributes of `path`; an empty `after` starts from the first of all. One
+/// answer holds 16 KiB of names, so ask again with the last one it has until
+/// an answer is empty. Those of `trusted.` are left out for everybody but
+/// root.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ListAttributesArgs {
+    pub path: alloc::string::String,
+    pub follow: bool,
+    pub after: alloc::string::String,
+}
+
+pub fn encode_list_attributes_args(value: &ListAttributesArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.string(1, &value.path)?;
+    target.bool(2, value.follow)?;
+    target.string(3, &value.after)?;
+    Ok(target.finish())
+}
+
+pub fn decode_list_attributes_args(body: &[u8]) -> Result<ListAttributesArgs, Error> {
+    let mut out = ListAttributesArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.path = field.as_str()?.into();
+            }
+            2 => {
+                out.follow = field.as_bool()?;
+            }
+            3 => {
+                out.after = field.as_str()?.into();
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ListAttributesReply {
+    pub names: alloc::vec::Vec<alloc::string::String>,
+}
+
+pub fn encode_list_attributes_reply(value: &ListAttributesReply) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    let mut nested = Encoder::new();
+    for item in &value.names {
+        nested.string(1, item)?;
+    }
+    target.array(1, &nested)?;
+    Ok(target.finish())
+}
+
+pub fn decode_list_attributes_reply(body: &[u8]) -> Result<ListAttributesReply, Error> {
+    let mut out = ListAttributesReply::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        if field.id == 1 {
+            let mut nested = field.nested(0)?;
+            while let Some(item) = nested.next()? {
+                out.names.push(item.as_str()?.into());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Give `path` the extended attribute `name` with `value` (64 KiB at most,
+/// `E2BIG` above that), as the `AttributeMode` says. `EPERM` for a `user.`
+/// one of anything but a file or a directory, which also needs write
+/// permission, and for any other one from everybody but root. `ENOSPC` when
+/// the attributes of a file would outgrow what its filesystem keeps: on
+/// ext2, a block for all of them together.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SetAttributeArgs {
+    pub path: alloc::string::String,
+    pub name: alloc::string::String,
+    pub value: alloc::vec::Vec<u8>,
+    pub mode: u32,
+    pub follow: bool,
+}
+
+pub fn encode_set_attribute_args(value: &SetAttributeArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.string(1, &value.path)?;
+    target.string(2, &value.name)?;
+    target.bytes(3, &value.value)?;
+    target.u32(4, value.mode)?;
+    target.bool(5, value.follow)?;
+    Ok(target.finish())
+}
+
+pub fn decode_set_attribute_args(body: &[u8]) -> Result<SetAttributeArgs, Error> {
+    let mut out = SetAttributeArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.path = field.as_str()?.into();
+            }
+            2 => {
+                out.name = field.as_str()?.into();
+            }
+            3 => {
+                out.value = field.as_bytes().to_vec();
+            }
+            4 => {
+                out.mode = field.as_u32()?;
+            }
+            5 => {
+                out.follow = field.as_bool()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// Take the extended attribute `name` from `path`. The rules are
+/// `SetAttribute`'s; `ENODATA` when it has none of that name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RemoveAttributeArgs {
+    pub path: alloc::string::String,
+    pub name: alloc::string::String,
+    pub follow: bool,
+}
+
+pub fn encode_remove_attribute_args(value: &RemoveAttributeArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.string(1, &value.path)?;
+    target.string(2, &value.name)?;
+    target.bool(3, value.follow)?;
+    Ok(target.finish())
+}
+
+pub fn decode_remove_attribute_args(body: &[u8]) -> Result<RemoveAttributeArgs, Error> {
+    let mut out = RemoveAttributeArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.path = field.as_str()?.into();
+            }
+            2 => {
+                out.name = field.as_str()?.into();
+            }
+            3 => {
+                out.follow = field.as_bool()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
 /// Every request of this interface that carries objects: its method id
 /// and the declared kinds, in object-list order.
 pub const DECLARED_OBJECTS: &[(u32, &[objects::Kind])] = &[
@@ -1000,6 +1271,97 @@ impl<T: libmessenger::client::Transport> Client<T> {
         let reply = decode_copy_range_reply(&wire_reply.body).map_err(ClientError::bad_reply)?;
         Ok(reply.copied)
     }
+
+    /// The value of the extended attribute `name` of `path`
+    /// (`docs/architecture/xattrs.md`), of a link in the last place itself
+    /// unless `follow` is set. `ENODATA` when it has none of that name or the
+    /// caller may not know; `ENOTSUP` for a name that does not begin with
+    /// `user.`, `trusted.` or `security.`, and on a filesystem without
+    /// attributes. A `user.` one needs read permission to the file. `length` is
+    /// the whole value's; `value` is its bytes from `offset`, 16 KiB at most.
+    /// A longer one (ext2 holds none) is read in parts, and somebody may change
+    /// it between two of them.
+    ///
+    /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
+    pub fn get_attribute(&self, path: &str, name: &str, follow: bool, offset: u32) -> Result<GetAttributeReply, ClientError> {
+        self.get_attribute_within(path, name, follow, offset, METHOD_GETATTRIBUTE_DEADLINE)
+    }
+
+    /// [`Self::get_attribute`] with the caller's deadline instead of the IDL's.
+    pub fn get_attribute_within(&self, path: &str, name: &str, follow: bool, offset: u32, within: libmessenger::client::Deadline) -> Result<GetAttributeReply, ClientError> {
+        let wire_body = encode_get_attribute_args(&GetAttributeArgs { path: path.into(), name: name.into(), follow, offset }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        let wire_reply = self
+            .conn
+            .call(INTERFACE_ID, METHOD_GETATTRIBUTE, wire_body, wire_objects, within, METHOD_GETATTRIBUTE_RETRY)
+            ?;
+        decode_get_attribute_reply(&wire_reply.body).map_err(ClientError::bad_reply)
+    }
+
+    /// The first names after `after`, in byte order, of the extended
+    /// attributes of `path`; an empty `after` starts from the first of all. One
+    /// answer holds 16 KiB of names, so ask again with the last one it has until
+    /// an answer is empty. Those of `trusted.` are left out for everybody but
+    /// root.
+    ///
+    /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
+    pub fn list_attributes(&self, path: &str, follow: bool, after: &str) -> Result<alloc::vec::Vec<alloc::string::String>, ClientError> {
+        self.list_attributes_within(path, follow, after, METHOD_LISTATTRIBUTES_DEADLINE)
+    }
+
+    /// [`Self::list_attributes`] with the caller's deadline instead of the IDL's.
+    pub fn list_attributes_within(&self, path: &str, follow: bool, after: &str, within: libmessenger::client::Deadline) -> Result<alloc::vec::Vec<alloc::string::String>, ClientError> {
+        let wire_body = encode_list_attributes_args(&ListAttributesArgs { path: path.into(), follow, after: after.into() }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        let wire_reply = self
+            .conn
+            .call(INTERFACE_ID, METHOD_LISTATTRIBUTES, wire_body, wire_objects, within, METHOD_LISTATTRIBUTES_RETRY)
+            ?;
+        let reply = decode_list_attributes_reply(&wire_reply.body).map_err(ClientError::bad_reply)?;
+        Ok(reply.names)
+    }
+
+    /// Give `path` the extended attribute `name` with `value` (64 KiB at most,
+    /// `E2BIG` above that), as the `AttributeMode` says. `EPERM` for a `user.`
+    /// one of anything but a file or a directory, which also needs write
+    /// permission, and for any other one from everybody but root. `ENOSPC` when
+    /// the attributes of a file would outgrow what its filesystem keeps: on
+    /// ext2, a block for all of them together.
+    ///
+    /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
+    pub fn set_attribute(&self, path: &str, name: &str, value: &[u8], mode: u32, follow: bool) -> Result<(), ClientError> {
+        self.set_attribute_within(path, name, value, mode, follow, METHOD_SETATTRIBUTE_DEADLINE)
+    }
+
+    /// [`Self::set_attribute`] with the caller's deadline instead of the IDL's.
+    pub fn set_attribute_within(&self, path: &str, name: &str, value: &[u8], mode: u32, follow: bool, within: libmessenger::client::Deadline) -> Result<(), ClientError> {
+        let wire_body = encode_set_attribute_args(&SetAttributeArgs { path: path.into(), name: name.into(), value: value.to_vec(), mode, follow }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        self
+            .conn
+            .call(INTERFACE_ID, METHOD_SETATTRIBUTE, wire_body, wire_objects, within, METHOD_SETATTRIBUTE_RETRY)
+            ?;
+        Ok(())
+    }
+
+    /// Take the extended attribute `name` from `path`. The rules are
+    /// `SetAttribute`'s; `ENODATA` when it has none of that name.
+    ///
+    /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
+    pub fn remove_attribute(&self, path: &str, name: &str, follow: bool) -> Result<(), ClientError> {
+        self.remove_attribute_within(path, name, follow, METHOD_REMOVEATTRIBUTE_DEADLINE)
+    }
+
+    /// [`Self::remove_attribute`] with the caller's deadline instead of the IDL's.
+    pub fn remove_attribute_within(&self, path: &str, name: &str, follow: bool, within: libmessenger::client::Deadline) -> Result<(), ClientError> {
+        let wire_body = encode_remove_attribute_args(&RemoveAttributeArgs { path: path.into(), name: name.into(), follow }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        self
+            .conn
+            .call(INTERFACE_ID, METHOD_REMOVEATTRIBUTE, wire_body, wire_objects, within, METHOD_REMOVEATTRIBUTE_RETRY)
+            ?;
+        Ok(())
+    }
 }
 
 #[cfg(feature = "vfs_v1_server")]
@@ -1075,6 +1437,36 @@ pub trait Server {
     /// FAT volume), `EOVERFLOW` and `EFBIG` for one that
     /// goes past the largest offset.
     fn copy_range(&mut self, cx: &libmessenger::server::Caller, source: alloc::string::String, source_at: u64, target: alloc::string::String, target_at: u64, length: u64) -> Result<u64, libmessenger::server::Fault>;
+
+    /// The value of the extended attribute `name` of `path`
+    /// (`docs/architecture/xattrs.md`), of a link in the last place itself
+    /// unless `follow` is set. `ENODATA` when it has none of that name or the
+    /// caller may not know; `ENOTSUP` for a name that does not begin with
+    /// `user.`, `trusted.` or `security.`, and on a filesystem without
+    /// attributes. A `user.` one needs read permission to the file. `length` is
+    /// the whole value's; `value` is its bytes from `offset`, 16 KiB at most.
+    /// A longer one (ext2 holds none) is read in parts, and somebody may change
+    /// it between two of them.
+    fn get_attribute(&mut self, cx: &libmessenger::server::Caller, path: alloc::string::String, name: alloc::string::String, follow: bool, offset: u32) -> Result<GetAttributeReply, libmessenger::server::Fault>;
+
+    /// The first names after `after`, in byte order, of the extended
+    /// attributes of `path`; an empty `after` starts from the first of all. One
+    /// answer holds 16 KiB of names, so ask again with the last one it has until
+    /// an answer is empty. Those of `trusted.` are left out for everybody but
+    /// root.
+    fn list_attributes(&mut self, cx: &libmessenger::server::Caller, path: alloc::string::String, follow: bool, after: alloc::string::String) -> Result<alloc::vec::Vec<alloc::string::String>, libmessenger::server::Fault>;
+
+    /// Give `path` the extended attribute `name` with `value` (64 KiB at most,
+    /// `E2BIG` above that), as the `AttributeMode` says. `EPERM` for a `user.`
+    /// one of anything but a file or a directory, which also needs write
+    /// permission, and for any other one from everybody but root. `ENOSPC` when
+    /// the attributes of a file would outgrow what its filesystem keeps: on
+    /// ext2, a block for all of them together.
+    fn set_attribute(&mut self, cx: &libmessenger::server::Caller, path: alloc::string::String, name: alloc::string::String, value: alloc::vec::Vec<u8>, mode: u32, follow: bool) -> Result<(), libmessenger::server::Fault>;
+
+    /// Take the extended attribute `name` from `path`. The rules are
+    /// `SetAttribute`'s; `ENODATA` when it has none of that name.
+    fn remove_attribute(&mut self, cx: &libmessenger::server::Caller, path: alloc::string::String, name: alloc::string::String, follow: bool) -> Result<(), libmessenger::server::Fault>;
 }
 
 #[cfg(feature = "vfs_v1_server")]
@@ -1154,6 +1546,30 @@ pub fn dispatch<S: Server>(server: &mut S, message: &impl libmessenger::server::
                 return libmessenger::server::bad_request(id, method);
             };
             libmessenger::server::finish(id, method, server.copy_range(&cx, args.source, args.source_at, args.target, args.target_at, args.length), |value| encode_copy_range_reply(&CopyRangeReply { copied: value }))
+        }
+        METHOD_GETATTRIBUTE if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_get_attribute_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.get_attribute(&cx, args.path, args.name, args.follow, args.offset), |value| encode_get_attribute_reply(&value))
+        }
+        METHOD_LISTATTRIBUTES if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_list_attributes_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.list_attributes(&cx, args.path, args.follow, args.after), |value| encode_list_attributes_reply(&ListAttributesReply { names: value }))
+        }
+        METHOD_SETATTRIBUTE if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_set_attribute_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.set_attribute(&cx, args.path, args.name, args.value, args.mode, args.follow), |()| Ok(Vec::new()))
+        }
+        METHOD_REMOVEATTRIBUTE if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_remove_attribute_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.remove_attribute(&cx, args.path, args.name, args.follow), |()| Ok(Vec::new()))
         }
         _ if id == INTERFACE_ID => libmessenger::server::unknown_method(id, method),
         _ => libmessenger::server::wrong_interface(id, method),

@@ -10,6 +10,7 @@ use ext2fs::{AttrChange, FileHandle, FsStats, InodeMeta, Owner};
 use super::{hidden, Ext2};
 use crate::fs::vfs::{
     DirEntry, FileKind, Filesystem, FsError, Id, Meta, NamesLock, NodeId, SetAttr, StatFs, Times,
+    XattrMode,
 };
 
 /// Bytes one library read or write moves before the next piece. Between
@@ -227,6 +228,39 @@ impl Filesystem for Ext2 {
             ctime: attr.ctime,
         };
         Ok(meta(self.volume.setattr(path, &change)?))
+    }
+
+    fn get_xattr(&self, path: &str, name: &str) -> Result<Vec<u8>, FsError> {
+        let _gate = self.enter();
+        Ok(self.volume.get_xattr(path, name)?)
+    }
+
+    fn list_xattrs(&self, path: &str) -> Result<Vec<String>, FsError> {
+        let _gate = self.enter();
+        Ok(self.volume.list_xattrs(path)?)
+    }
+
+    fn set_xattr(
+        &self,
+        path: &str,
+        name: &str,
+        value: &[u8],
+        mode: XattrMode,
+    ) -> Result<(), FsError> {
+        self.refuse_dead()?;
+        let _gate = self.enter();
+        let mode = match mode {
+            XattrMode::Any => ext2fs::XattrMode::Any,
+            XattrMode::Create => ext2fs::XattrMode::Create,
+            XattrMode::Replace => ext2fs::XattrMode::Replace,
+        };
+        Ok(self.volume.set_xattr(path, name, value, mode)?)
+    }
+
+    fn remove_xattr(&self, path: &str, name: &str) -> Result<(), FsError> {
+        self.refuse_dead()?;
+        let _gate = self.enter();
+        Ok(self.volume.remove_xattr(path, name)?)
     }
 
     fn create(&self, path: &str, mode: u16, owner: Id) -> Result<Meta, FsError> {

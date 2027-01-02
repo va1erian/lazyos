@@ -1984,8 +1984,8 @@ syscalls/fdatasync01	PASS
 syscalls/fdatasync02	FAIL	fdatasync02 2 TFAIL : fdatasync02.c:135: Unexpected results for file descriptor to a special file ; returned -1 (expected -1), errno 2 (expected 22)
 syscalls/fdatasync03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fgetxattr01	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/fgetxattr02	BROK	fgetxattr02.c:211: TBROK: symlink(fgetxattr02symlinkfile,fgetxattr02symlink) failed: EPERM (1)
-syscalls/fgetxattr03	BROK	fgetxattr03.c:53: TBROK: fsetxattr(3, user.testkey, 0x.., 20, 1) failed: ENOSYS (38)
+syscalls/fgetxattr02	BROK	fgetxattr02.c:215: TBROK: mknod() failed: EPERM (1)
+syscalls/fgetxattr03	PASS
 syscalls/file_attr01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/file_attr02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/file_attr03	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -1993,9 +1993,9 @@ syscalls/file_attr04	CONF	fs.h:134: TCONF: syscall(469) __NR_file_setattr not su
 syscalls/file_attr05	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/finit_module01	CONF	tst_module.c:72: TCONF: Failed to find module 'finit_module.ko'
 syscalls/finit_module02	CONF	tst_module.c:72: TCONF: Failed to find module 'finit_module.ko'
-syscalls/flistxattr01	BROK	flistxattr01.c:71: TBROK: fsetxattr(3, security.ltptest1, 0x.., 4, 1) failed: ENOSYS (38)
-syscalls/flistxattr02	BROK	flistxattr02.c:75: TBROK: fsetxattr(3, security.ltptest, 0x.., 4, 1) failed: ENOSYS (38)
-syscalls/flistxattr03	BROK	flistxattr03.c:64: TBROK: fsetxattr(4, security.ltptest, 0x.., 4, 1) failed: ENOSYS (38)
+syscalls/flistxattr01	PASS
+syscalls/flistxattr02	PASS
+syscalls/flistxattr03	PASS
 syscalls/flock01	PASS
 syscalls/flock02	PASS
 syscalls/flock03	PASS
@@ -2150,7 +2150,7 @@ syscalls/getuid01	PASS
 syscalls/getuid01_16	CONF	compat_tst_16.h:89: TCONF: 16-bit version of getuid() is not supported on your platform
 syscalls/getuid03	PASS
 syscalls/getuid03_16	CONF	compat_tst_16.h:89: TCONF: 16-bit version of getuid() is not supported on your platform
-syscalls/getxattr01	BROK	getxattr01.c:72: TBROK: setxattr(getxattr01testfile, user.testkey, 0x.., 20) failed: ENOSYS (38)
+syscalls/getxattr01	PASS
 syscalls/getxattr02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getxattr03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getxattr04	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2292,8 +2292,8 @@ syscalls/lchown01_16	PASS
 syscalls/lchown02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/lchown02_16	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/leapsec01	BROK	leapsec01.c:87: TBROK: adjtimex: ENOSYS (38)
-syscalls/lgetxattr01	BROK	lgetxattr01.c:51: TBROK: symlink(testfile,symlink) failed: EPERM (1)
-syscalls/lgetxattr02	BROK	lgetxattr02.c:65: TBROK: symlink(testfile,symlink) failed: EPERM (1)
+syscalls/lgetxattr01	PASS
+syscalls/lgetxattr02	PASS
 syscalls/link02	PASS
 syscalls/link04	PASS
 syscalls/link05	PASS
@@ -2305,13 +2305,13 @@ syscalls/listmount01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/listmount02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/listmount03	BROK	listmount03.c:49: TBROK: chroot(/tmp/ltp/LTP_lis..) failed: ENOSYS (38)
 syscalls/listmount04	CONF	listmount04.c:171: TCONF: syscall(458) __NR_listmount not supported on your arch
-syscalls/listxattr01	BROK	listxattr01.c:68: TBROK: setxattr(testfile, security.ltptest1, 0x.., 4) failed: ENOSYS (38)
-syscalls/listxattr02	BROK	listxattr02.c:74: TBROK: setxattr(testfile, security.ltptest, 0x.., 4) failed: ENOSYS (38)
-syscalls/listxattr03	BROK	listxattr03.c:63: TBROK: setxattr(testfile2, security.ltptest, 0x.., 4) failed: ENOSYS (38)
+syscalls/listxattr01	PASS
+syscalls/listxattr02	PASS
+syscalls/listxattr03	PASS
 syscalls/listxattr04	CONF	tst_test.c:1429: TCONF: <sys/xattr.h> or <sys/acl.h> does not exist
-syscalls/llistxattr01	BROK	llistxattr01.c:73: TBROK: symlink(testfile,symlink) failed: EPERM (1)
-syscalls/llistxattr02	BROK	llistxattr02.c:74: TBROK: symlink(testfile,symlink) failed: EPERM (1)
-syscalls/llistxattr03	BROK	llistxattr03.c:63: TBROK: lsetxattr(testfile2, security.ltptest, 0x.., 4, 1) failed: ENOSYS (38)
+syscalls/llistxattr01	PASS
+syscalls/llistxattr02	PASS
+syscalls/llistxattr03	PASS
 syscalls/llseek01	BROK	llseek01.c:69: TBROK: setrlimit(1,0x..) failed: EPERM (1)
 syscalls/llseek02	PASS
 syscalls/llseek03	PASS
@@ -2699,8 +2699,8 @@ syscalls/recvmsg02	CONF	recvmsg02.c:57: TCONF: socket(10, 524290, 0) failed: EAF
 syscalls/recvmsg03	CONF	recvmsg03.c:38: TCONF: rds was not supported
 syscalls/remap_file_pages01	SIGNAL	signal 11
 syscalls/remap_file_pages02	CONF	remap_file_pages02.c:79: TCONF: syscall(216) __NR_remap_file_pages not supported on your arch
-syscalls/removexattr01	FAIL	removexattr01 1 TFAIL : removexattr01.c:80: setxattr() failed: errno=ENOSYS(38): Function not implemented
-syscalls/removexattr02	FAIL	removexattr02 1 TFAIL : removexattr02.c:99: removexattr() failed unexpectedly, expected ENODATA: TEST_ERRNO=ENOSYS(38): Function not implemented
+syscalls/removexattr01	PASS
+syscalls/removexattr02	PASS
 syscalls/rename01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/rename03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/rename04	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2935,7 +2935,7 @@ syscalls/setuid03_16	CONF	compat_tst_16.h:84: TCONF: 16-bit version of setuid() 
 syscalls/setuid04	PASS
 syscalls/setuid04_16	CONF	compat_tst_16.h:84: TCONF: 16-bit version of setuid() is not supported on your platform
 syscalls/setxattr01	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/setxattr02	BROK	setxattr02.c:192: TBROK: symlink(setxattr02testfile,setxattr02symlink) failed: EPERM (1)
+syscalls/setxattr02	BROK	setxattr02.c:194: TBROK: mknod() failed: EPERM (1)
 syscalls/setxattr03	BROK	setxattr03.c:139: TBROK: Set setxattr03immutable immutable failed: ENOTTY (25)
 syscalls/sgetmask01	CONF	sgetmask01 1 TCONF : sgetmask01.c:128: syscall(-1) __NR_ssetmask not supported on your arch
 syscalls/shmat01	BROK	shmat01.c:132: TBROK: shmget(1627390235, 8192, 780) failed: ENOSYS (38)

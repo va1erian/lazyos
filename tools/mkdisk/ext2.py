@@ -23,9 +23,11 @@ LABEL_MAX = 16
 
 STATE_VALID = 1
 ERRORS_CONTINUE = 1
-# Incompat FILETYPE: dirents carry a type byte. RO_COMPAT: sparse superblock
-# backups (see ``geometry.has_backup``) and >2 GiB files. These are the only
-# features the driver accepts, and it accepts them all.
+# COMPAT EXT_ATTR: files may have extended attributes. Incompat FILETYPE:
+# dirents carry a type byte. RO_COMPAT: sparse superblock backups (see
+# ``geometry.has_backup``) and >2 GiB files. The driver accepts these, and no
+# other incompatible or read-only-compatible feature.
+FEATURE_COMPAT_EXT_ATTR = 0x0008
 FEATURE_INCOMPAT_FILETYPE = 0x0002
 FEATURE_RO_SPARSE_SUPER = 0x0001
 FEATURE_RO_LARGE_FILE = 0x0002
@@ -102,7 +104,7 @@ def superblock(geometry: Geometry, label: bytes, ident: bytes, stamp: int, group
     struct.pack_into("<II", sb, 0x40, stamp, 0)  # last check, no interval
     struct.pack_into("<II", sb, 0x48, 0, 1)  # creator OS Linux, revision 1
     struct.pack_into("<IHH", sb, 0x54, FIRST_INO, INODE_SIZE, group)
-    struct.pack_into("<III", sb, 0x5C, 0, FEATURE_INCOMPAT_FILETYPE,
+    struct.pack_into("<III", sb, 0x5C, FEATURE_COMPAT_EXT_ATTR, FEATURE_INCOMPAT_FILETYPE,
                      FEATURE_RO_SPARSE_SUPER | FEATURE_RO_LARGE_FILE)
     sb[0x68:0x78] = ident
     sb[0x78:0x88] = label

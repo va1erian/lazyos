@@ -18,6 +18,8 @@ pub enum Ext2Error {
     NameTooLong,
     /// A file already has [`MAX_LINKS`](crate::MAX_LINKS) names (`EMLINK`).
     TooManyLinks,
+    /// The node has no extended attribute of that name (`ENODATA`).
+    NoAttribute,
     /// A valid image using something this driver deliberately does not do.
     NotSupported,
     /// The block device failed (not a read-only refusal).
