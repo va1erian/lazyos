@@ -74,11 +74,25 @@ pub(super) fn stop_process(aspace: AddressSpace, sig: u8) {
     jobs::tell();
 }
 
+/// The signals that stop a process.
+pub(super) const STOPS: u64 = bit(SIGSTOP) | bit(SIGTSTP) | bit(SIGTTIN) | bit(SIGTTOU);
+
+/// A stop signal is sent: a `SIGCONT` that waits, for the process or a thread of
+/// it, is from before the stop and is discarded, like on Linux.
+pub(super) fn discard_continue(aspace: AddressSpace) {
+    with_signals(aspace, |state| state.pending &= !bit(SIGCONT));
+    for slot in threads_of(aspace).iter() {
+        with_thread(slot, |thread| thread.pending &= !bit(SIGCONT));
+    }
+}
+
 /// Resume every task sharing `aspace` that a stop signal parked. Pending stop
 /// signals are discarded: a `SIGCONT` cancels them, like Linux.
 pub(super) fn continue_process(aspace: AddressSpace) {
-    const STOPS: u64 = bit(SIGSTOP) | bit(SIGTSTP) | bit(SIGTTIN) | bit(SIGTTOU) | bit(SIGCONT);
-    with_signals(aspace, |state| state.pending &= !STOPS);
+    with_signals(aspace, |state| {
+        state.pending &= !STOPS;
+        state.stop_sent = false;
+    });
     let mut stopped = SlotList::new();
     let mut threads = SlotList::new();
     {

@@ -38,6 +38,14 @@ interface os.lazy.process.v1 {
         saved: U32 = 3
     }
 
+    /// Time on the processor, in nanoseconds.
+    struct CpuTime {
+        // In the program.
+        user: U64 = 1,
+        // In the kernel, on its behalf.
+        system: U64 = 2
+    }
+
     /// One process, or one thread of it.
     struct ProcessInfo {
         pid: U32 = 1,
@@ -61,7 +69,13 @@ interface os.lazy.process.v1 {
         name: String = 10,
         // Absent for another user's process.
         user: Option<OwnerIds> = 11,
-        owner_group: Option<OwnerIds> = 12
+        owner_group: Option<OwnerIds> = 12,
+        // The same time as `cpu_ticks`, exactly. Of another user's process only
+        // whole hundredths of a second.
+        time: CpuTime = 13,
+        // That of the children the process has waited for, and of theirs; 0 for a
+        // thread. Whole hundredths of a second, except for the process itself.
+        children_time: CpuTime = 14
     }
 
     /// What the system says about itself.
@@ -137,7 +151,9 @@ interface os.lazy.process.v1 {
         // Its user.
         user: U32 = 2,
         change: ChildChange = 3,
-        value: U32 = 4
+        value: U32 = 4,
+        // What the child, and the children it had waited for, have run for.
+        time: CpuTime = 5
     }
 
     /// What became of child `pid` of the calling program (0: any of its children).

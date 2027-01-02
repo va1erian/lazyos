@@ -248,11 +248,14 @@ pub fn breathe(wait: Wait) {
         return;
     }
     crate::perf::irqoff_pause();
-    crate::arch::irq::enable();
-    // `sti` takes effect after the next instruction, so a pending interrupt
-    // is taken right after this one.
-    core::hint::spin_loop();
-    crate::arch::irq::disable();
+    // The tick may switch tasks here, so the call's span ends before.
+    crate::latency::irqoff::paused(|| {
+        crate::arch::irq::enable();
+        // `sti` takes effect after the next instruction, so a pending interrupt
+        // is taken right after this one.
+        core::hint::spin_loop();
+        crate::arch::irq::disable();
+    });
     crate::perf::irqoff_resume();
     crate::dev::intx::service();
     task::preempt_point();

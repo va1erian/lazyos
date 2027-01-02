@@ -30,6 +30,9 @@ pub(super) struct Signals {
     pub(super) aspace: AddressSpace,
     /// Process-directed signals waiting for a thread that does not block them.
     pub(super) pending: u64,
+    /// A stop signal was sent to the process or a thread of it since the last
+    /// `SIGCONT`, so one may wait somewhere: `timer_gate` asks without a walk.
+    pub(super) stop_sent: bool,
     pub(super) actions: [Disposition; NSIG],
     /// The `siginfo` of each signal in [`Signals::pending`].
     pub(super) infos: [SigInfo; NSIG],
@@ -69,6 +72,7 @@ impl Signals {
             group_signaled: false,
             kill_at_ns: 0,
             slow_reported: false,
+            stop_sent: false,
             exec_by: 0,
         }
     }

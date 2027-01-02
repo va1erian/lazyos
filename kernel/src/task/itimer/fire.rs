@@ -9,10 +9,12 @@
 
 use core::sync::atomic::Ordering;
 
-use super::{next_deadline, with_table, Kind, Notify, Table, CPU_ARMED, FIRED, INTERVAL_POOL};
+use super::{clock_timers_armed, cpu_timers_armed, next_deadline, with_table};
+use super::{Clock, Kind, Notify, Table, Timer, FIRED, INTERVAL_POOL, MAX_TIMERS};
 use crate::mem::AddressSpace;
+use crate::task::cputime::{self, Whose};
 use crate::task::signal::{self, TimerGate};
-use crate::task::{TaskState, MAX_TASKS, TASKS};
+use crate::task::{family, TaskState, MAX_TASKS, TASKS};
 
 /// A signal due from a timer, collected under the lock and sent after it.
 #[derive(Clone, Copy)]
@@ -35,27 +37,27 @@ struct Fire {
 const BATCH: usize = 8;
 
 impl Table {
-    /// Record timer `index` as fired at `now_ns`, re-arm it if it repeats,
-    /// and describe the expiry.
+    /// Record timer `index` as fired at `now_ns` of its clock, re-arm it if it
+    /// repeats, and describe the expiry.
     fn fired(&mut self, index: usize, now_ns: u64) -> Fire {
         let timer = &mut self.timers[index];
-        let mut missed = 0u64;
-        if timer.armed && !timer.kind.is_cpu() {
-            // Skip the periods that already passed while nothing ran: they
-            // are the overrun, not a burst of signals.
-            if let Some(periods) = now_ns
-                .saturating_sub(timer.deadline_ns)
-                .checked_div(timer.interval_ns)
-            {
-                missed = periods;
-                let next = timer
-                    .deadline_ns
-                    .saturating_add(timer.interval_ns.saturating_mul(missed + 1));
-                timer.deadline_ns = next;
-                self.queue.arm(index, next);
-            } else {
-                timer.armed = false;
-            }
+        // Skip the periods that already passed while nothing ran: they
+        // are the overrun, not a burst of signals.
+        let late = timer.late(now_ns).unwrap_or(0);
+        let periods = late.checked_div(timer.interval_ns);
+        let Some(missed) = periods else {
+            self.disarm(index);
+            return self.describe(index, 0);
+        };
+        timer.deadline_ns += i128::from(timer.interval_ns) * (i128::from(missed) + 1);
+        if !timer.clock.is_cpu() {
+            // One that repeats faster than it may cost the system is looked at
+            // again only after the least interval, and has missed periods then.
+            let soonest = now_ns.saturating_add(timer.min_interval_ns);
+            let floored = timer.interval_ns < timer.min_interval_ns;
+            let next = timer.due();
+            self.queue
+                .arm(index, if floored { next.max(soonest) } else { next });
         }
         self.describe(index, missed)
     }
@@ -140,7 +142,7 @@ pub fn fire_due_now() {
 /// Book `ns` of CPU time to process `aspace`'s CPU-time timers: `user` says
 /// the time was spent in ring 3 (`ITIMER_VIRTUAL` only counts that).
 pub fn charge_cpu(aspace: AddressSpace, ns: u64, user: bool) {
-    if CPU_ARMED.load(Ordering::Relaxed) == 0 {
+    if cpu_timers_armed() == 0 {
         return;
     }
     let mut batch = [None; BATCH];
@@ -175,6 +177,46 @@ pub fn charge_cpu(aspace: AddressSpace, ns: u64, user: bool) {
         }
     });
     deliver(&batch);
+}
+
+/// Thread `slot` of process `aspace` runs: fire the timers on its CPU-time clock
+/// and on the process's that are due. Called at the ticks that find it running.
+pub fn charge_clocks(aspace: AddressSpace, slot: usize) {
+    if clock_timers_armed() == 0 {
+        return;
+    }
+    // Read first: the task table comes before this one.
+    let total = |whose| cputime::spent(whose).map_or(0, cputime::Spent::total);
+    let thread = total(Whose::Thread(slot));
+    let process = total(Whose::Process(family::process_of(slot)));
+    let mine = signal::thread_generation(slot);
+    let due = |timer: &Timer| {
+        let now = match timer.clock {
+            Clock::Process => process,
+            Clock::Thread {
+                slot: whose,
+                generation,
+            } if whose == slot && generation == mine => thread,
+            _ => return None,
+        };
+        let on = timer.used && timer.armed && timer.aspace == aspace;
+        (on && timer.late(now).is_some()).then_some(now)
+    };
+    let mut from = INTERVAL_POOL;
+    while from < MAX_TIMERS {
+        let mut batch = [None; BATCH];
+        let mut count = 0;
+        with_table(|table| {
+            while from < MAX_TIMERS && count < BATCH {
+                if let Some(now) = due(&table.timers[from]) {
+                    batch[count] = Some(table.fired(from, now));
+                    count += 1;
+                }
+                from += 1;
+            }
+        });
+        deliver(&batch);
+    }
 }
 
 /// The live thread of process `aspace` a process-directed timer signal is

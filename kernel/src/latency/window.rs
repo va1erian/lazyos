@@ -188,6 +188,11 @@ pub fn take_uncharged() -> u64 {
     cpu.window.uncharged.swap(0, Ordering::Relaxed)
 }
 
+/// Whether there are any to take ([`take_uncharged`]).
+pub fn has_uncharged() -> bool {
+    cpu::local().window.uncharged.load(Ordering::Relaxed) != 0
+}
+
 /// Windows opened since boot.
 #[cfg_attr(not(lazyos_tests), allow(dead_code))]
 pub fn opened() -> u64 {

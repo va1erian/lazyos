@@ -89,6 +89,7 @@ pub use linux_spawn::{spawn_linux, spawn_linux_args, spawn_linux_child_env};
 mod console;
 pub mod consoletty;
 pub mod cpustat;
+pub mod cputime;
 mod cwd;
 mod dethread;
 mod fdcharge;
@@ -400,6 +401,7 @@ pub fn current() -> usize {
 /// Make `slot` the CPU's current task (the scheduler's `install`, the test
 /// harness).
 pub(crate) fn set_current(slot: usize) {
+    cputime::switched(current());
     oncpu::switch(current(), slot);
     crate::arch::cpu::local()
         .current

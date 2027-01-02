@@ -90,6 +90,37 @@ pub fn decode_owner_ids(body: &[u8]) -> Result<OwnerIds, Error> {
     Ok(out)
 }
 
+/// Time on the processor, in nanoseconds.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CpuTime {
+    pub user: u64,
+    pub system: u64,
+}
+
+pub fn encode_cpu_time(value: &CpuTime) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u64(1, value.user)?;
+    target.u64(2, value.system)?;
+    Ok(target.finish())
+}
+
+pub fn decode_cpu_time(body: &[u8]) -> Result<CpuTime, Error> {
+    let mut out = CpuTime::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.user = field.as_u64()?;
+            }
+            2 => {
+                out.system = field.as_u64()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
 /// One process, or one thread of it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProcessInfo {
@@ -105,6 +136,8 @@ pub struct ProcessInfo {
     pub name: alloc::string::String,
     pub user: core::option::Option<OwnerIds>,
     pub owner_group: core::option::Option<OwnerIds>,
+    pub time: CpuTime,
+    pub children_time: CpuTime,
 }
 
 pub fn encode_process_info(value: &ProcessInfo) -> Result<Vec<u8>, Error> {
@@ -139,6 +172,8 @@ pub fn encode_process_info(value: &ProcessInfo) -> Result<Vec<u8>, Error> {
             target.option(12, None)?;
         }
     }
+    target.raw(Kind::Struct, 13, &encode_cpu_time(&value.time)?)?;
+    target.raw(Kind::Struct, 14, &encode_cpu_time(&value.children_time)?)?;
     Ok(target.finish())
 }
 
@@ -194,6 +229,12 @@ pub fn decode_process_info(body: &[u8]) -> Result<ProcessInfo, Error> {
                     let item = nested.next()?.ok_or(Error::BadValue)?;
                     out.owner_group = Some(decode_owner_ids(item.payload)?);
                 }
+            }
+            13 => {
+                out.time = decode_cpu_time(field.payload)?;
+            }
+            14 => {
+                out.children_time = decode_cpu_time(field.payload)?;
             }
             _ => {}
         }
@@ -298,6 +339,7 @@ pub struct ChildNews {
     pub user: u32,
     pub change: u32,
     pub value: u32,
+    pub time: CpuTime,
 }
 
 pub fn encode_child_news(value: &ChildNews) -> Result<Vec<u8>, Error> {
@@ -306,6 +348,7 @@ pub fn encode_child_news(value: &ChildNews) -> Result<Vec<u8>, Error> {
     target.u32(2, value.user)?;
     target.u32(3, value.change)?;
     target.u32(4, value.value)?;
+    target.raw(Kind::Struct, 5, &encode_cpu_time(&value.time)?)?;
     Ok(target.finish())
 }
 
@@ -325,6 +368,9 @@ pub fn decode_child_news(body: &[u8]) -> Result<ChildNews, Error> {
             }
             4 => {
                 out.value = field.as_u32()?;
+            }
+            5 => {
+                out.time = decode_cpu_time(field.payload)?;
             }
             _ => {}
         }

@@ -23,6 +23,7 @@ use crate::ipc::confine;
 use crate::ipc::credentials::{self, Ids};
 use crate::process::linux::scheduling;
 use crate::process::linux::{HOST_NAME, OS_TYPE, RELEASE};
+use crate::task::cputime::{self, Spent, Whose};
 use crate::task::process::view::{self, ProcView};
 use crate::task::{self, TaskState, WaitKind};
 
@@ -154,7 +155,8 @@ pub fn threads(pid: usize, after: usize) -> Option<Vec<usize>> {
 /// `None` when it knows of none.
 pub fn describe(pid: usize, tid: Option<usize>) -> Option<wire::ProcessInfo> {
     let seen = in_sight(pid).then(|| view::view(pid, tid))??;
-    let own = pid == task::linuxstate::tgid() || seen.own;
+    let itself = pid == task::linuxstate::tgid();
+    let own = itself || seen.own;
     Some(wire::ProcessInfo {
         pid: seen.pid as u32,
         tid: seen.tid as u32,
@@ -168,7 +170,39 @@ pub fn describe(pid: usize, tid: Option<usize>) -> Option<wire::ProcessInfo> {
         name: name(&seen, own),
         user: own.then(|| owner(seen.users)),
         owner_group: own.then(|| owner(seen.groups)),
+        time: cpu_time_of(told(seen.time, own)),
+        // Its children may have been another user's: a wait told it, and it alone.
+        children_time: cpu_time_of(told(seen.children, itself)),
     })
+}
+
+/// What `whose` ran for, as far as the caller may be told (the CPU-time clocks of
+/// the Linux calls ask here); `None` when it knows of none.
+pub fn cpu_time(whose: Whose) -> Option<Spent> {
+    let pid = match whose {
+        Whose::Process(pid) => pid,
+        Whose::Thread(slot) => task::family::process_of(slot),
+    };
+    let spent = in_sight(pid).then(|| cputime::spent(whose))??;
+    let own = pid == task::linuxstate::tgid() || credentials::seen_by(task::current(), pid).2;
+    Some(told(spent, own))
+}
+
+/// How finely the time is told: what another user's program does must not be
+/// read off how long it takes.
+fn told(spent: Spent, own: bool) -> Spent {
+    if own {
+        spent
+    } else {
+        spent.coarse()
+    }
+}
+
+fn cpu_time_of(spent: Spent) -> wire::CpuTime {
+    wire::CpuTime {
+        user: spent.user,
+        system: spent.system,
+    }
 }
 
 /// The name the program goes by for its own user, the kernel's name for the

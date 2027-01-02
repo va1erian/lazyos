@@ -12,7 +12,13 @@
 //! it does not. Nothing polls: with no timer armed the scheduler pays one
 //! relaxed atomic load (and does not read the clock).
 //!
-//! CPU-time timers (`ITIMER_VIRTUAL`, `ITIMER_PROF`) are driven by the
+//! A timer on a CPU-time clock ([`Clock::Process`], [`Clock::Thread`]) holds the
+//! time of that clock it expires at. What the clock shows is compared at the
+//! ticks that find the process running, or its system call, so the timer is never
+//! early, and late by a tick of running; a program that always sleeps when the tick
+//! comes can put it off (as on Linux).
+//!
+//! The other CPU-time timers (`ITIMER_VIRTUAL`, `ITIMER_PROF`) are driven by the
 //! scheduler's tick accounting, so they are approximations: each timer tick
 //! is booked, whole, to the task it interrupted, and `ITIMER_VIRTUAL` counts
 //! the ticks that landed in ring 3 while `ITIMER_PROF` counts every tick
@@ -29,21 +35,23 @@
 //! syscall (`EINTR`, or `SA_RESTART`) exactly as `kill` does. Nothing in the
 //! path allocates.
 //!
-//! **Approximations.** A relative `CLOCK_REALTIME` timer and an absolute one
-//! are converted to a monotonic deadline when armed, so a later
-//! `clock_settime` step does not move them (Linux re-evaluates absolute
-//! realtime timers). `overrun` counts the expirations that did not get a
+//! **Setting the clock.** Every `CLOCK_REALTIME` timer is converted to a
+//! monotonic deadline when armed. When the wall clock is set, those that were
+//! armed for a time of it move with it ([`clock_stepped`]).
+//!
+//! **Approximations.** `overrun` counts the expirations that did not get a
 //! signal of their own (one was still pending, or periods passed unserved)
 //! since the last signal was sent; the `si_overrun` of a signal already
-//! queued is not updated. Repeat intervals under [`MIN_INTERVAL_NS`]
-//! (privileged) or [`MIN_INTERVAL_UNPRIVILEGED_NS`] are raised to it. `SIGEV_THREAD` is
+//! queued is not updated. A timer that repeats faster than every [`MIN_INTERVAL_NS`]
+//! (privileged) or [`MIN_INTERVAL_UNPRIVILEGED_NS`] is only looked at so often,
+//! and the periods in between are overruns. `SIGEV_THREAD` is
 //! user space's (musl builds it on `SIGEV_THREAD_ID` and `rt_sigtimedwait`,
 //! which this kernel does not have).
 //!
 //! **Flooding.** An expiry whose signal is already pending for its target, or
 //! ignored, only re-arms and counts an overrun: no table walk, no wakeup. Each
 //! user is capped at [`MAX_POSIX_PER_UID`] POSIX timers (unless privileged or root)
-//! and the interval floor is 1 ms unprivileged, so an unprivileged program
+//! and expires once in 1 ms at most, unprivileged, so an unprivileged program
 //! can cost the interrupt path a bounded amount. The interval timers have a
 //! pool of their own ([`INTERVAL_POOL`]) and cannot be starved by
 //! `timer_create`.
@@ -55,12 +63,9 @@
 //! task table, then [`TABLE`]; the signal layer is never called with
 //! [`TABLE`] held.
 
-use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-
-use spin::Mutex;
+use core::sync::atomic::Ordering;
 
 use super::signal;
-use super::timerq::TimerQueue;
 use super::MAX_TASKS;
 use crate::mem::AddressSpace;
 
@@ -130,6 +135,40 @@ impl Kind {
     }
 }
 
+/// The clock a timer runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clock {
+    /// `CLOCK_REALTIME`; its instants are kept as those of the monotonic clock.
+    Wall,
+    Monotonic,
+    /// The CPU time of the timer's own process.
+    Process,
+    /// That of one of its threads: the slot, and what tells the thread from a later
+    /// one there (`signal::thread_generation`).
+    Thread {
+        slot: usize,
+        generation: u64,
+    },
+}
+
+impl Clock {
+    fn is_cpu(self) -> bool {
+        matches!(self, Clock::Process | Clock::Thread { .. })
+    }
+}
+
+/// When `timer_settime` lets a timer expire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// Not at all: it is disarmed.
+    Never,
+    /// At this instant of its clock.
+    At(u64),
+    /// At this monotonic instant as long as nobody sets the wall clock, and always
+    /// at the wall time that it is now. Negative when that was before the boot.
+    AtWall(i128),
+}
+
 /// What a POSIX timer does on expiry (`sigev_notify`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Notify {
@@ -157,229 +196,6 @@ pub enum Error {
     NoSpace,
     /// No such timer id (`EINVAL`).
     NoSuchTimer,
-}
-
-#[derive(Clone, Copy)]
-struct Timer {
-    used: bool,
-    armed: bool,
-    kind: Kind,
-    aspace: AddressSpace,
-    /// POSIX timer id, unique inside the process.
-    id: i32,
-    notify: Notify,
-    signo: u8,
-    /// `sigev_value`, returned in `si_value`.
-    value: u64,
-    /// The clock a POSIX timer was created on (`CLOCK_REALTIME`/`MONOTONIC`).
-    clock: u8,
-    interval_ns: u64,
-    /// Monotonic expiry (`Real`, `Posix`).
-    deadline_ns: u64,
-    /// CPU time left (`Virtual`, `Prof`).
-    remaining_ns: u64,
-    /// Expirations since the last signal was sent that got none of their
-    /// own because it was still pending or ignored.
-    overrun: u32,
-    /// The overrun count the last signal sent carried (periods that passed
-    /// unserved before it): `timer_getoverrun` is this plus `overrun`.
-    overrun_last: u32,
-    /// The owner's user id, for the per-user quota.
-    uid: u32,
-    /// The repeat-interval floor (`Caller::min_interval_ns`).
-    min_interval_ns: u64,
-    /// The thread that created the timer: the preferred signal target.
-    owner: usize,
-}
-
-impl Timer {
-    const EMPTY: Timer = Timer {
-        used: false,
-        armed: false,
-        kind: Kind::Real,
-        aspace: AddressSpace::NONE,
-        id: 0,
-        notify: Notify::Process,
-        signo: 0,
-        value: 0,
-        clock: 0,
-        interval_ns: 0,
-        deadline_ns: 0,
-        remaining_ns: 0,
-        overrun: 0,
-        overrun_last: 0,
-        uid: 0,
-        min_interval_ns: MIN_INTERVAL_NS,
-        owner: 0,
-    };
-
-    fn reading(&self, now: u64) -> Reading {
-        let remaining_ns = match (self.armed, self.kind.is_cpu()) {
-            (false, _) => 0,
-            (true, true) => self.remaining_ns,
-            // A timer that is due but not yet fired still has time left:
-            // report the smallest nonzero value so it reads as armed.
-            (true, false) => self.deadline_ns.saturating_sub(now).max(1),
-        };
-        Reading {
-            remaining_ns,
-            interval_ns: self.interval_ns,
-        }
-    }
-}
-
-struct Table {
-    timers: [Timer; MAX_TIMERS],
-    /// Expiry order of the wall-clock timers (key: timer index).
-    queue: TimerQueue<MAX_TIMERS>,
-    /// Armed CPU-time timers.
-    cpu_armed: usize,
-}
-
-static TABLE: Mutex<Table> = Mutex::new(Table {
-    timers: [Timer::EMPTY; MAX_TIMERS],
-    queue: TimerQueue::new(),
-    cpu_armed: 0,
-});
-
-/// The earliest wall-clock deadline (`u64::MAX` when none), readable without
-/// the lock by the scheduler's hot paths.
-static NEXT_DEADLINE: AtomicU64 = AtomicU64::new(u64::MAX);
-/// Armed CPU-time timers, for the tick path's one-load fast exit.
-static CPU_ARMED: AtomicUsize = AtomicUsize::new(0);
-/// Signals the timers have sent since boot (the test suites count with it).
-static FIRED: AtomicU64 = AtomicU64::new(0);
-/// Timers in use, so exit paths skip the table scan when there are none.
-static IN_USE: AtomicUsize = AtomicUsize::new(0);
-
-/// Run `f` on the table with interrupts off (the lock is taken from
-/// interrupt context too).
-fn with_table<R>(f: impl FnOnce(&mut Table) -> R) -> R {
-    crate::arch::irq::without(|| {
-        let mut table = TABLE.lock();
-        let result = f(&mut table);
-        NEXT_DEADLINE.store(
-            table
-                .queue
-                .peek()
-                .map_or(u64::MAX, |(deadline, _)| deadline),
-            Ordering::Relaxed,
-        );
-        CPU_ARMED.store(table.cpu_armed, Ordering::Relaxed);
-        result
-    })
-}
-
-/// The earliest armed wall-clock deadline, for the one-shot deadline timer.
-pub fn next_deadline() -> Option<u64> {
-    match NEXT_DEADLINE.load(Ordering::Relaxed) {
-        u64::MAX => None,
-        deadline => Some(deadline),
-    }
-}
-
-/// Timer signals sent since boot.
-#[allow(dead_code)] // test hook
-pub fn fired_total() -> u64 {
-    FIRED.load(Ordering::Relaxed)
-}
-
-/// Armed CPU-time timers (the tick path's cheap pre-check).
-pub fn cpu_timers_armed() -> usize {
-    CPU_ARMED.load(Ordering::Relaxed)
-}
-
-/// Timers in use (the test suites' leak check).
-#[allow(dead_code)] // test hook
-pub fn in_use() -> usize {
-    IN_USE.load(Ordering::Relaxed)
-}
-
-impl Table {
-    /// The slots `kind` lives in: interval timers and POSIX timers have a
-    /// pool each.
-    fn pool(kind: Kind) -> core::ops::Range<usize> {
-        if kind == Kind::Posix {
-            INTERVAL_POOL..MAX_TIMERS
-        } else {
-            0..INTERVAL_POOL
-        }
-    }
-
-    fn find(&self, aspace: AddressSpace, kind: Kind, id: i32) -> Option<usize> {
-        let pool = Self::pool(kind);
-        let start = pool.start;
-        self.timers[pool]
-            .iter()
-            .position(|timer| {
-                timer.used
-                    && timer.aspace == aspace
-                    && timer.kind == kind
-                    && (kind != Kind::Posix || timer.id == id)
-            })
-            .map(|at| at + start)
-    }
-
-    fn alloc(&mut self, timer: Timer) -> Result<usize, Error> {
-        let pool = Self::pool(timer.kind);
-        let start = pool.start;
-        let index = self.timers[pool]
-            .iter()
-            .position(|timer| !timer.used)
-            .ok_or(Error::NoSpace)?
-            + start;
-        self.timers[index] = Timer {
-            used: true,
-            ..timer
-        };
-        IN_USE.fetch_add(1, Ordering::Relaxed);
-        Ok(index)
-    }
-
-    fn free(&mut self, index: usize) {
-        self.disarm(index);
-        if self.timers[index].used {
-            self.timers[index] = Timer::EMPTY;
-            IN_USE.fetch_sub(1, Ordering::Relaxed);
-        }
-    }
-
-    fn disarm(&mut self, index: usize) {
-        let timer = &mut self.timers[index];
-        if timer.armed && timer.kind.is_cpu() {
-            self.cpu_armed -= 1;
-        }
-        timer.armed = false;
-        timer.remaining_ns = 0;
-        self.queue.cancel(index);
-    }
-
-    /// Arm timer `index` to expire `value_ns` of its clock from now (CPU
-    /// timers) or at the monotonic instant `deadline_ns` (wall timers).
-    fn arm(&mut self, index: usize, deadline_ns: u64, value_ns: u64, interval_ns: u64) {
-        self.disarm(index);
-        let timer = &mut self.timers[index];
-        timer.interval_ns = interval_ns;
-        timer.armed = true;
-        timer.overrun = 0;
-        timer.overrun_last = 0;
-        if timer.kind.is_cpu() {
-            timer.remaining_ns = value_ns.max(1);
-            self.cpu_armed += 1;
-        } else {
-            timer.deadline_ns = deadline_ns;
-            self.queue.arm(index, deadline_ns);
-        }
-    }
-}
-
-/// Clamp a repeat interval to the floor `min_ns`: zero stays zero (one-shot).
-fn clamp_interval(interval_ns: u64, min_ns: u64) -> u64 {
-    if interval_ns == 0 {
-        0
-    } else {
-        interval_ns.max(min_ns)
-    }
 }
 
 /// Make the deadline timer notice a new earliest deadline.
@@ -427,10 +243,9 @@ pub fn set_interval(
         timer.owner = owner;
         timer.uid = caller.uid;
         timer.min_interval_ns = caller.min_interval_ns();
-        let interval_ns = clamp_interval(interval_ns, timer.min_interval_ns);
         table.arm(
             index,
-            now_ns.saturating_add(value_ns),
+            i128::from(now_ns) + i128::from(value_ns),
             value_ns,
             interval_ns,
         );
@@ -489,10 +304,23 @@ pub fn exec(old: AddressSpace, new: AddressSpace) {
     signal::ensure_process(new);
 }
 
+/// The wall clock was put forward by `step_ns` (back, if negative).
+pub fn clock_stepped(step_ns: i128) {
+    if IN_USE.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    with_table(|table| table.step_wall(step_ns));
+    changed();
+}
+
 mod fire;
 mod posix;
-pub use fire::{charge_cpu, fire_due_now, live_thread};
+mod table;
+pub use fire::{charge_clocks, charge_cpu, fire_due_now, live_thread};
 pub use posix::{clock_of, create, delete, gettime, overrun, settime};
+#[allow(unused_imports)] // the suites count with the last two
+pub use table::{clock_timers_armed, cpu_timers_armed, fired_total, in_use, next_deadline};
+use table::{with_table, Table, Timer, FIRED, IN_USE};
 
 #[cfg(lazyos_tests)]
 mod hooks;

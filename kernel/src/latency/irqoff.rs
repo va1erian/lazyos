@@ -195,12 +195,11 @@ pub fn close() {
         return;
     }
     let from = span.from.load(Ordering::Relaxed);
-    record(
-        nr,
-        time::cycles().wrapping_sub(start),
-        from,
-        Location::caller(),
-    );
+    let cycles = time::cycles().wrapping_sub(start);
+    if nr & KERNEL == 0 {
+        crate::task::cputime::in_kernel(span.task.load(Ordering::Relaxed) as usize, cycles);
+    }
+    record(nr, cycles, from, Location::caller());
 }
 
 /// Whether the current task's syscall has an interrupts-off span open (we
@@ -212,6 +211,15 @@ pub fn span_open() -> bool {
     let span = &cpu::local().irqoff;
     span.start.load(Ordering::Relaxed) != 0
         && span.task.load(Ordering::Relaxed) == crate::task::current() as u64
+}
+
+/// How long the current task's span is open, in cycles; 0 without one.
+pub fn open_cycles() -> u64 {
+    let span = &cpu::local().irqoff;
+    if !span_open() || span.nr.load(Ordering::Relaxed) & KERNEL != 0 {
+        return 0;
+    }
+    time::cycles().wrapping_sub(span.start.load(Ordering::Relaxed))
 }
 
 /// Run `f`, which lets interrupts in or gives up the CPU (a voluntary

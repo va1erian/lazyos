@@ -271,6 +271,10 @@ pub(super) const CASES: &[(&str, Test)] = &[
         queued_threads::quiet_continue,
     ),
     (
+        "task_signal_queued_stop_drops_continue",
+        queued_threads::stop_drops_continue,
+    ),
+    (
         "task_signal_queued_leader_number",
         queued_threads::leader_number,
     ),

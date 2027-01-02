@@ -1,6 +1,6 @@
 //! The POSIX timer calls (`timer_create` and friends) over the shared table.
 
-use super::{changed, clamp_interval, with_table, Caller, Error, Kind, Notify, Reading, Timer};
+use super::{changed, with_table, Caller, Clock, Error, Kind, Notify, Reading, Start, Timer};
 use super::{MAX_POSIX_PER_PROCESS, MAX_POSIX_PER_UID};
 use crate::mem::AddressSpace;
 
@@ -12,7 +12,7 @@ pub fn create(
     notify: Notify,
     signo: u8,
     value: Option<u64>,
-    clock: u8,
+    clock: Clock,
 ) -> Result<i32, Error> {
     with_table(|table| {
         let mine = table
@@ -56,14 +56,13 @@ pub fn create(
     })
 }
 
-/// `timer_settime`: disarm (`start` is `None`) or arm timer `id` to expire at
-/// the monotonic instant `start`, repeating every `interval_ns`. Returns the
-/// previous reading.
+/// `timer_settime`: let timer `id` expire at `start`, and then every
+/// `interval_ns`. Returns what it read before, at `now_ns` of its clock.
 pub fn settime(
     aspace: AddressSpace,
     id: i32,
     now_ns: u64,
-    start: Option<u64>,
+    start: Start,
     interval_ns: u64,
 ) -> Result<Reading, Error> {
     let old = with_table(|table| {
@@ -71,15 +70,14 @@ pub fn settime(
             .find(aspace, Kind::Posix, id)
             .ok_or(Error::NoSuchTimer)?;
         let old = table.timers[index].reading(now_ns);
+        table.timers[index].on_wall = matches!(start, Start::AtWall(_));
         match start {
-            None => {
+            Start::Never => {
                 table.disarm(index);
                 table.timers[index].interval_ns = 0;
             }
-            Some(deadline) => {
-                let interval = clamp_interval(interval_ns, table.timers[index].min_interval_ns);
-                table.arm(index, deadline, 0, interval);
-            }
+            Start::At(deadline) => table.arm(index, deadline.into(), 0, interval_ns),
+            Start::AtWall(deadline) => table.arm(index, deadline, 0, interval_ns),
         }
         Ok(old)
     })?;
@@ -88,7 +86,7 @@ pub fn settime(
 }
 
 /// The clock timer `id` was created on.
-pub fn clock_of(aspace: AddressSpace, id: i32) -> Result<u8, Error> {
+pub fn clock_of(aspace: AddressSpace, id: i32) -> Result<Clock, Error> {
     with_table(|table| {
         let index = table
             .find(aspace, Kind::Posix, id)
@@ -107,15 +105,16 @@ pub fn gettime(aspace: AddressSpace, id: i32, now_ns: u64) -> Result<Reading, Er
     })
 }
 
-/// `timer_getoverrun`.
+/// `timer_getoverrun`: the periods that the last signal stands for beside its own,
+/// and those that got none since. Periods not looked at yet are in the next count.
 pub fn overrun(aspace: AddressSpace, id: i32) -> Result<u32, Error> {
     with_table(|table| {
         let index = table
             .find(aspace, Kind::Posix, id)
             .ok_or(Error::NoSuchTimer)?;
-        Ok(table.timers[index]
-            .overrun_last
-            .saturating_add(table.timers[index].overrun))
+        let timer = &table.timers[index];
+        let counted = timer.overrun_last.saturating_add(timer.overrun);
+        Ok(counted.min(i32::MAX as u32))
     })
 }
 

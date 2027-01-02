@@ -64,12 +64,12 @@ posix/clock_getcpuclockid/clock_getcpuclockid_1-1	PASS
 posix/clock_getcpuclockid/clock_getcpuclockid_1-2	PASS
 posix/clock_getcpuclockid/clock_getcpuclockid_2-1	PASS
 posix/clock_getcpuclockid/clock_getcpuclockid_5-1	CONF	clock_getcpuclockid(1, ..) passed
-posix/clock_getcpuclockid/clock_getcpuclockid_6-1	BROK	clock_getcpuclockid(-2, ..) succeeded unexpectedly
+posix/clock_getcpuclockid/clock_getcpuclockid_6-1	PASS
 posix/clock_getres/clock_getres_1-1	PASS
 posix/clock_getres/clock_getres_3-1	PASS
-posix/clock_getres/clock_getres_5-1	FAIL	Test FAILED
-posix/clock_getres/clock_getres_6-1	BROK	clock_getres() did not return -1
-posix/clock_getres/clock_getres_6-2	FAIL	At least one test FAILED -- see above
+posix/clock_getres/clock_getres_5-1	PASS
+posix/clock_getres/clock_getres_6-1	PASS
+posix/clock_getres/clock_getres_6-2	PASS
 posix/clock_getres/clock_getres_7-1	PASS
 posix/clock_getres/clock_getres_8-1	PASS
 posix/clock_gettime/clock_gettime_1-1	PASS
@@ -77,9 +77,9 @@ posix/clock_gettime/clock_gettime_1-2	PASS
 posix/clock_gettime/clock_gettime_2-1	PASS
 posix/clock_gettime/clock_gettime_3-1	PASS
 posix/clock_gettime/clock_gettime_4-1	PASS
-posix/clock_gettime/clock_gettime_7-1	FAIL	Test FAILED
-posix/clock_gettime/clock_gettime_8-1	BROK	clock_gettime() did not return failure
-posix/clock_gettime/clock_gettime_8-2	FAIL	At least one test FAILED -- see above
+posix/clock_gettime/clock_gettime_7-1	PASS
+posix/clock_gettime/clock_gettime_8-1	PASS
+posix/clock_gettime/clock_gettime_8-2	PASS
 posix/clock_nanosleep/clock_nanosleep_1-1	PASS
 posix/clock_nanosleep/clock_nanosleep_1-3	PASS
 posix/clock_nanosleep/clock_nanosleep_1-4	PASS
@@ -97,15 +97,15 @@ posix/clock_settime/clock_settime_17-1	PASS
 posix/clock_settime/clock_settime_17-2	PASS
 posix/clock_settime/clock_settime_19-1	PASS
 posix/clock_settime/clock_settime_20-1	PASS
-posix/clock_settime/clock_settime_4-1	CONF	Clock adjustment detected (elapsed 9s, expected ~12s)
-posix/clock_settime/clock_settime_4-2	FAIL	timer should have expired _immediately_
+posix/clock_settime/clock_settime_4-1	PASS
+posix/clock_settime/clock_settime_4-2	PASS
 posix/clock_settime/clock_settime_5-1	PASS
 posix/clock_settime/clock_settime_5-2	PASS
 posix/clock_settime/clock_settime_6-1	PASS
 posix/clock_settime/clock_settime_7-1	PASS
 posix/clock_settime/clock_settime_7-2	PASS
 posix/clock_settime/clock_settime_8-1	PASS
-posix/clock_settime/speculative/clock_settime_speculative_4-3	FAIL	FAIL: Caught 0 signals, not 1
+posix/clock_settime/speculative/clock_settime_speculative_4-3	PASS
 posix/clock_settime/speculative/clock_settime_speculative_4-4	PASS
 posix/conformance/behavior/WIFEXITED/WIFEXITED_1-1	PASS
 posix/conformance/behavior/WIFEXITED/WIFEXITED_1-2	PASS
@@ -135,12 +135,12 @@ posix/fork/fork_18-1	PASS
 posix/fork/fork_19-1	PASS
 posix/fork/fork_2-1	PASS
 posix/fork/fork_21-1	PASS
-posix/fork/fork_22-1	FAIL	Test ../../../conformance/interfaces/fork/22-1.c FAILED: The process CPU-time clock was not reset in child
+posix/fork/fork_22-1	PASS
 posix/fork/fork_3-1	PASS
 posix/fork/fork_4-1	PASS
 posix/fork/fork_6-1	PASS
 posix/fork/fork_7-1	BROK	Could not find the source file for message catalog.
-posix/fork/fork_8-1	FAIL	Test ../../../conformance/interfaces/fork/8-1.c FAILED: The process is created with non-zero tms_cutime or tms_cstime
+posix/fork/fork_8-1	PASS
 posix/fork/fork_9-1	PASS
 posix/fsync/fsync_4-1	PASS
 posix/fsync/fsync_5-1	PASS
@@ -1588,8 +1588,8 @@ posix/timer_create/speculative/timer_create_speculative_15-1	PASS
 posix/timer_create/speculative/timer_create_speculative_2-1	PASS
 posix/timer_create/speculative/timer_create_speculative_5-1	PASS
 posix/timer_create/timer_create_1-1	PASS
-posix/timer_create/timer_create_10-1	BROK	timer_create did not return success: Invalid argument
-posix/timer_create/timer_create_11-1	BROK	timer_create did not return success: Invalid argument
+posix/timer_create/timer_create_10-1	PASS
+posix/timer_create/timer_create_11-1	PASS
 posix/timer_create/timer_create_16-1	PASS
 posix/timer_create/timer_create_3-1	PASS
 posix/timer_create/timer_create_7-1	PASS
@@ -1600,22 +1600,22 @@ posix/timer_delete/speculative/timer_delete_speculative_5-2	PASS
 posix/timer_delete/timer_delete_1-1	PASS
 posix/timer_delete/timer_delete_1-2	PASS
 posix/timer_getoverrun/speculative/timer_getoverrun_speculative_6-1	PASS
-posix/timer_getoverrun/speculative/timer_getoverrun_speculative_6-2	BROK	timer_create() did not return success
-posix/timer_getoverrun/speculative/timer_getoverrun_speculative_6-3	BROK	timer_create() did not return success
+posix/timer_getoverrun/speculative/timer_getoverrun_speculative_6-2	PASS
+posix/timer_getoverrun/speculative/timer_getoverrun_speculative_6-3	PASS
 posix/timer_getoverrun/timer_getoverrun_1-1	PASS
-posix/timer_getoverrun/timer_getoverrun_2-1	BROK	timer_create() did not return success
-posix/timer_getoverrun/timer_getoverrun_2-2	BROK	timer_create() did not return success
-posix/timer_getoverrun/timer_getoverrun_2-3	BROK	timer_create() did not return success
+posix/timer_getoverrun/timer_getoverrun_2-1	PASS
+posix/timer_getoverrun/timer_getoverrun_2-2	PASS
+posix/timer_getoverrun/timer_getoverrun_2-3	PASS
 posix/timer_gettime/speculative/timer_gettime_speculative_6-1	PASS
-posix/timer_gettime/speculative/timer_gettime_speculative_6-2	BROK	timer_create() did not return success
-posix/timer_gettime/speculative/timer_gettime_speculative_6-3	BROK	timer_create() did not return success
-posix/timer_gettime/timer_gettime_1-1	BROK	timer_create() did not return success
-posix/timer_gettime/timer_gettime_1-2	BROK	timer_create() did not return success
-posix/timer_gettime/timer_gettime_1-3	BROK	timer_create(): Invalid argument
-posix/timer_gettime/timer_gettime_1-4	BROK	timer_create() did not return success
-posix/timer_gettime/timer_gettime_2-1	BROK	timer_create() did not return success
-posix/timer_gettime/timer_gettime_2-2	BROK	timer_create() did not return success
-posix/timer_gettime/timer_gettime_3-1	BROK	timer_create() did not return success
+posix/timer_gettime/speculative/timer_gettime_speculative_6-2	PASS
+posix/timer_gettime/speculative/timer_gettime_speculative_6-3	PASS
+posix/timer_gettime/timer_gettime_1-1	PASS
+posix/timer_gettime/timer_gettime_1-2	PASS
+posix/timer_gettime/timer_gettime_1-3	PASS
+posix/timer_gettime/timer_gettime_1-4	PASS
+posix/timer_gettime/timer_gettime_2-1	PASS
+posix/timer_gettime/timer_gettime_2-2	PASS
+posix/timer_gettime/timer_gettime_3-1	PASS
 posix/timer_settime/speculative/timer_settime_speculative_12-1	PASS
 posix/timer_settime/speculative/timer_settime_speculative_12-2	PASS
 posix/timer_settime/speculative/timer_settime_speculative_12-3	PASS
@@ -1630,10 +1630,10 @@ posix/timer_settime/timer_settime_5-1	PASS
 posix/timer_settime/timer_settime_5-2	PASS
 posix/timer_settime/timer_settime_5-3	PASS
 posix/timer_settime/timer_settime_6-1	PASS
-posix/timer_settime/timer_settime_8-1	BROK	timer_create() did not return success
-posix/timer_settime/timer_settime_8-2	BROK	timer_create() did not return success
-posix/timer_settime/timer_settime_8-3	BROK	timer_create() did not return success
-posix/timer_settime/timer_settime_8-4	BROK	timer_create() did not return success
+posix/timer_settime/timer_settime_8-1	PASS
+posix/timer_settime/timer_settime_8-2	PASS
+posix/timer_settime/timer_settime_8-3	PASS
+posix/timer_settime/timer_settime_8-4	PASS
 posix/timer_settime/timer_settime_9-1	PASS
 posix/timer_settime/timer_settime_9-2	PASS
 syscalls/abort01	PASS
@@ -1714,12 +1714,12 @@ syscalls/chroot03	FAIL	chroot03.c:52: TFAIL: chroot(longer than VFS_MAXNAMELEN) 
 syscalls/chroot04	FAIL	chroot04.c:25: TFAIL: no search permission chroot() expected EACCES: ENOSYS (38)
 syscalls/clock_adjtime01	CONF	clock_adjtime.h:123: TCONF: syscall(305) __NR_clock_adjtime not supported on your arch
 syscalls/clock_adjtime02	CONF	clock_adjtime.h:123: TCONF: syscall(305) __NR_clock_adjtime not supported on your arch
-syscalls/clock_getres01	FAIL	clock_getres01.c:77: TFAIL: clock_getres(-1, ...) failed: SUCCESS (0)
+syscalls/clock_getres01	PASS
 syscalls/clock_gettime01	PASS
-syscalls/clock_gettime02	FAIL	clock_gettime02.c:137: TFAIL: clock_gettime(2): clock INVALID/UNKNOWN CLOCK passed unexpectedly
+syscalls/clock_gettime02	PASS
 syscalls/clock_gettime03	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/clock_gettime04	FLAKY	allows 50 ms between two readings; an emulated CPU can take longer
-syscalls/clock_nanosleep01	FAIL	clock_nanosleep01.c:212: TFAIL: returned -1, expected -1, expected errno: EOPNOTSUPP (95): EINVAL (22)
+syscalls/clock_nanosleep01	PASS
 syscalls/clock_nanosleep02	PASS
 syscalls/clock_nanosleep03	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/clock_nanosleep04	PASS
@@ -2512,7 +2512,7 @@ syscalls/nice01	PASS
 syscalls/nice02	PASS
 syscalls/nice03	PASS
 syscalls/nice04	PASS
-syscalls/nice05	FAIL	nice05.c:137: TFAIL: executes less cycles than the high nice thread, delta: -49194 ns
+syscalls/nice05	PASS
 syscalls/open01	PASS
 syscalls/open02	FAIL	open02.c:47: TFAIL: open() unprivileged O_RDONLY | O_NOATIME succeeded
 syscalls/open03	PASS
@@ -3080,12 +3080,12 @@ syscalls/time01	PASS
 syscalls/timer_create01	NOTBUILT	uses glibc's private sigevent member _sigev_un
 syscalls/timer_create02	PASS
 syscalls/timer_create03	NOTBUILT	uses glibc's private sigevent member _sigev_un
-syscalls/timer_delete01	FAIL	timer_delete01.c:42: TFAIL: Aborting test - timer_create(CLOCK_PROCESS_CPUTIME_ID) failed: EINVAL (22)
+syscalls/timer_delete01	PASS
 syscalls/timer_delete02	PASS
 syscalls/timer_getoverrun01	PASS
 syscalls/timer_gettime01	PASS
-syscalls/timer_settime01	FAIL	timer_settime01.c:123: TFAIL: timer_create(CLOCK_PROCESS_CPUTIME_ID) failed: EINVAL (22)
-syscalls/timer_settime02	FAIL	timer_settime02.c:129: TFAIL: CLOCK_REALTIME didn't fail as expected. Expected: EINVAL - Got: EFAULT (14)
+syscalls/timer_settime01	PASS
+syscalls/timer_settime02	PASS
 syscalls/timer_settime03	FAIL	timer_settime03.c:114: TFAIL: Timer overrun counter is wrong: 2; expected 2147483647 or negative number
 syscalls/timerfd01	BROK	timerfd01.c:104: TBROK: timerfd_create(CLOCK_MONOTONIC) failed: ENOSYS (38)
 syscalls/timerfd02	BROK	timerfd02.c:36: TBROK: timerfd_create(CLOCK_REALTIME) failed: ENOSYS (38)
@@ -3095,7 +3095,7 @@ syscalls/timerfd_gettime01	FAIL	timerfd_gettime01.c:53: TFAIL: timerfd_create() 
 syscalls/timerfd_settime01	FAIL	timerfd_settime01.c:59: TFAIL: timerfd_create() fail: ENOSYS (38)
 syscalls/timerfd_settime02	BROK	tst_taint.c:43: TBROK: Failed to open FILE '/proc/sys/kernel/tainted' for reading: ENOENT (2)
 syscalls/times01	PASS
-syscalls/times03	FAIL	times03.c:116: TFAIL: buf2.tms_stime = 0
+syscalls/times03	PASS
 syscalls/tkill01	PASS
 syscalls/tkill02	PASS
 syscalls/truncate02	PASS

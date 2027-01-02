@@ -54,5 +54,6 @@ pub(super) fn wait(
             Change::Continued => wire::CHILD_CHANGE_CONTINUED,
         },
         value: u32::from(news.change.child_code().1),
+        time: super::cpu_time_of(news.spent),
     })
 }

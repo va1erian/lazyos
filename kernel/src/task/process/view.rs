@@ -11,6 +11,7 @@
 use alloc::vec::Vec;
 
 use crate::ipc::credentials::{self, Ids};
+use crate::task::cputime::{self, Spent};
 use crate::task::family::{self, first_thread};
 use crate::task::{linuxstate, Task, TaskState, MAX_TASKS, TASKS};
 
@@ -29,6 +30,9 @@ pub struct ProcView {
     pub nice: i8,
     /// 100 Hz ticks: the thread's, or those of every thread the process had.
     pub cpu_ticks: u64,
+    /// The same time, exactly, and that of the children it has waited for.
+    pub time: Spent,
+    pub children: Spent,
     /// The name the program runs under, and its length.
     pub comm: ([u8; 16], usize),
     /// The name the kernel gave the task.
@@ -109,6 +113,14 @@ pub fn view(pid: usize, tid: Option<usize>) -> Option<ProcView> {
         threads: threads_of(&tasks, pid).count(),
         nice: task.linux.sched.nice,
         cpu_ticks: if tid.is_some() { task.cpu_ticks } else { all },
+        time: match tid {
+            Some(_) => cputime::of_task(slot, task),
+            None => cputime::of_process(&tasks, pid),
+        },
+        children: match tid {
+            Some(_) => Spent::default(),
+            None => leader.linux.children,
+        },
         comm: linuxstate::comm_of(task),
         kernel_name: task.name,
         users,

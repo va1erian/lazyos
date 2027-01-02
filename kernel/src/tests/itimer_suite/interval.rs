@@ -2,7 +2,7 @@
 //! expiry, the CPU-time timers, fork and exec.
 
 use super::*;
-use crate::task::itimer::{self, Caller, Kind};
+use crate::task::itimer::{self, Caller, Clock, Kind, Start};
 use crate::task::signal::{SIGALRM, SIGPROF, SIGVTALRM};
 
 const ITIMER_REAL: u64 = 0;
@@ -215,10 +215,10 @@ pub fn exec_semantics() -> Result<(), String> {
         itimer::Notify::Process,
         SIGALRM,
         None,
-        1,
+        Clock::Monotonic,
     )
     .map_err(|e| format!("{e:?}"))?;
-    itimer::settime(old, id, now(), Some(now() + NS), 0).map_err(|e| format!("{e:?}"))?;
+    itimer::settime(old, id, now(), Start::At(now() + NS), 0).map_err(|e| format!("{e:?}"))?;
     itimer::exec(old, new);
     let real = itimer::get_interval(new, Kind::Real, now());
     check!(

@@ -22,6 +22,8 @@ pub const MAX_SET_SECS: i64 = 7_258_118_400;
 
 /// Ticks per second of the PIT the uptime is counted in.
 const HZ: i64 = 100;
+/// Nanoseconds in a centisecond.
+const NS_PER_CS: i128 = 10_000_000;
 
 /// `wall centiseconds - PIT ticks`; valid once [`init`] ran.
 static OFFSET_CS: AtomicI64 = AtomicI64::new(0);
@@ -64,7 +66,6 @@ pub fn now() -> (i64, u32) {
 /// the monotonic clock's sub-tick resolution (`arch::time::monotonic_ns`).
 pub fn now_ns() -> (i64, u32) {
     init();
-    const NS_PER_CS: i128 = 10_000_000;
     let ns = i128::from(OFFSET_CS.load(Ordering::Relaxed)) * NS_PER_CS
         + i128::from(crate::arch::time::monotonic_ns());
     (
@@ -84,19 +85,26 @@ pub fn unix_secs() -> i64 {
 /// the past saturates to 0, which resolves immediately; one beyond the
 /// monotonic range saturates to `u64::MAX`.
 pub fn wall_to_monotonic_ns(secs: u64, nanos: u64) -> u64 {
-    init();
-    const NS_PER_CS: i128 = 10_000_000;
     let wall = i128::from(secs) * 1_000_000_000 + i128::from(nanos);
-    let mono = wall - i128::from(OFFSET_CS.load(Ordering::Relaxed)) * NS_PER_CS;
-    mono.clamp(0, i128::from(u64::MAX)) as u64
+    since_boot_ns(wall).clamp(0, i128::from(u64::MAX)) as u64
+}
+
+/// The wall-clock instant `wall_ns` (nanoseconds since 1970) on the monotonic clock;
+/// before the boot it is negative.
+pub fn since_boot_ns(wall_ns: i128) -> i128 {
+    init();
+    wall_ns - i128::from(OFFSET_CS.load(Ordering::Relaxed)) * NS_PER_CS
 }
 
 /// Step the clock to `secs` + `centis` (0..100) and persist it to the RTC.
 /// Sleepers already parked on an absolute realtime deadline keep their
-/// monotonic deadline; only later calls see the new offset.
+/// monotonic deadline until they look again; timers armed for a wall time move
+/// with the clock.
 pub fn set(secs: i64, centis: u32) {
     init();
-    OFFSET_CS.store(secs * HZ + i64::from(centis) - ticks(), Ordering::Relaxed);
+    let offset = secs * HZ + i64::from(centis) - ticks();
+    let step = offset - OFFSET_CS.swap(offset, Ordering::Relaxed);
+    crate::task::itimer::clock_stepped(i128::from(step) * NS_PER_CS);
     crate::platform::set_wall_clock(secs);
 }
 

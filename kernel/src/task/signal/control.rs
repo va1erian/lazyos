@@ -1,5 +1,6 @@
 //! Sending, terminating, stopping and continuing processes.
 
+use super::stop::{discard_continue, STOPS};
 use super::*;
 use crate::mem::AddressSpace;
 
@@ -79,11 +80,18 @@ pub fn timer_gate(
     if sig == 0 || sig as usize >= NSIG {
         return TimerGate::Ignored;
     }
+    // What lets a stopped process go on, or takes back a stop that waits, does so
+    // whoever ignores it, and does nothing else by default.
+    let goes_on = sig == SIGCONT && crate::task::jobs::stopping(target);
+    let nothing = |action| ignores(action, sig) || sig == SIGCONT && action == Disposition::Default;
     peek(|procs, threads| {
         let Some(state) = procs.iter().find(|state| state.aspace == aspace) else {
             return TimerGate::Ignored;
         };
-        if ignores(state.actions[sig as usize], sig) && !threads[target].holds(sig) {
+        if goes_on || sig == SIGCONT && state.stop_sent {
+            return TimerGate::Send;
+        }
+        if nothing(state.actions[sig as usize]) && !threads[target].holds(sig) {
             return TimerGate::Ignored;
         }
         let pending = if thread_directed {
@@ -179,6 +187,9 @@ pub(super) fn send_checked(
     };
     let disposition = with_signals(aspace, |state| state.actions[sig as usize]);
     let mut does_nothing = ignores(disposition, sig);
+    if bit(sig) & STOPS != 0 {
+        discard_continue(aspace);
+    }
     match sig {
         SIGKILL => {
             crate::task::procexit::note_signal(aspace, sig, by);

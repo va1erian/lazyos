@@ -14,6 +14,7 @@
 
 use spin::Mutex;
 
+use super::cputime::{self, Spent};
 use super::{linuxstate, PriorityClass, Task, TASKS};
 use crate::mem::AddressSpace;
 
@@ -61,24 +62,27 @@ static STATE: Mutex<State> = Mutex::new(State {
 pub struct Gone {
     pub ticks: u64,
     pub user: u64,
+    /// The same time, exactly.
+    pub spent: Spent,
 }
 
 impl Gone {
-    fn add(&mut self, task: &Task) {
+    fn add(&mut self, slot: usize, task: &Task) {
+        self.spent.add(cputime::take(slot, task));
         self.ticks = self.ticks.saturating_add(task.cpu_ticks);
         self.user = self.user.saturating_add(task.guard.user_ticks());
     }
 }
 
-/// A finished thread (`dead`) has just been taken out of its slot: its process
+/// A finished thread (`dead`) has just been taken out of `slot`: its process
 /// keeps its ticks. A leader in another address space is another process's, in
 /// a slot used again (an `execve` has taken them over itself, [`exec`]).
-pub(super) fn retire(tasks: &mut [Option<Task>; super::MAX_TASKS], dead: &Task) {
+pub(super) fn retire(tasks: &mut [Option<Task>; super::MAX_TASKS], slot: usize, dead: &Task) {
     let leader = tasks[dead.linux.tgid].as_mut();
     if let Some(leader) = leader.filter(|leader| {
         dead.linux.tgid != 0 && leader.linux.tgid == 0 && leader.aspace == dead.aspace
     }) {
-        leader.linux.gone.add(dead);
+        leader.linux.gone.add(slot, dead);
     }
 }
 
@@ -86,14 +90,18 @@ pub(super) fn retire(tasks: &mut [Option<Task>; super::MAX_TASKS], dead: &Task) 
 /// ticks of the finished threads that stay there until they are reclaimed.
 pub(super) fn exec(tasks: &mut [Option<Task>; super::MAX_TASKS], pid: usize, old: AddressSpace) {
     let mut gone = Gone::default();
-    for task in tasks.iter_mut().flatten() {
+    for (slot, task) in tasks.iter_mut().enumerate() {
+        let Some(task) = task else {
+            continue;
+        };
         if task.linux.tgid == pid && task.aspace == old && task.state == super::TaskState::Done {
-            gone.add(task);
+            gone.add(slot, task);
             task.cpu_ticks = 0;
             task.guard.user_ticks = 0;
         }
     }
     if let Some(leader) = tasks[pid].as_mut() {
+        leader.linux.gone.spent.add(gone.spent);
         leader.linux.gone.ticks = leader.linux.gone.ticks.saturating_add(gone.ticks);
         leader.linux.gone.user = leader.linux.gone.user.saturating_add(gone.user);
     }

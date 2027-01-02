@@ -6,15 +6,17 @@
 //! `WIFSIGNALED` with that signal (`wstatus` low 7 bits, the core-dump bit for
 //! the signals whose default action dumps core), any other as `WIFEXITED` with
 //! its exit code. `WUNTRACED` and `WCONTINUED` also report a child that stopped
-//! or went on. `rusage` is zeroed when asked for, since the kernel keeps no
-//! per-child accounting yet.
+//! or went on. `rusage` is the time that the child ran for, and the children it
+//! had collected.
 
+use crate::task::cputime::Spent;
 use crate::task::jobs::{self, News, NoNews, Want};
 use crate::task::signal::SIGCHLD;
 use crate::task::{self, ChildFilter};
 use crate::user_ptr;
 
 use super::errno::{err, ECHILD, EFAULT, EINTR, EINVAL, ESRCH};
+use super::resources::write_rusage;
 
 const WNOHANG: u64 = 1;
 /// `wait4`'s `WUNTRACED`, `waitid`'s `WSTOPPED`.
@@ -28,9 +30,6 @@ const WNOWAIT: u64 = 0x0100_0000;
 /// and ignored: every wait covers the children of the whole process, which is
 /// what a thread pool that reaps from a dedicated thread needs (issue #859).
 const W_THREAD_BITS: u64 = 0x2000_0000 | 0x4000_0000 | 0x8000_0000;
-
-/// `struct rusage` is 144 bytes on x86_64.
-const RUSAGE_SIZE: usize = 144;
 
 /// The children `pid` names, from the caller's point of view.
 fn filter_for(pid: i64) -> ChildFilter {
@@ -72,7 +71,7 @@ pub(super) fn sys_wait4(pid: u64, status: u64, options: u64, rusage: u64) -> u64
             if status != 0 && user_ptr::try_write::<u32>(status, wstatus).is_err() {
                 return err(EFAULT);
             }
-            if rusage != 0 && user_ptr::try_copy_to(rusage, &[0u8; RUSAGE_SIZE]).is_err() {
+            if rusage != 0 && write_rusage(rusage, news.spent).is_err() {
                 return err(EFAULT);
             }
             news.pid as u64
@@ -119,7 +118,8 @@ pub(super) fn sys_waitid(idtype: u64, id: u64, infop: u64, options: u64, rusage:
     if infop != 0 && user_ptr::try_copy_to(infop, &info).is_err() {
         return err(EFAULT);
     }
-    if rusage != 0 && user_ptr::try_copy_to(rusage, &[0u8; RUSAGE_SIZE]).is_err() {
+    let spent = news.map_or(Spent::default(), |news| news.spent);
+    if rusage != 0 && write_rusage(rusage, spent).is_err() {
         return err(EFAULT);
     }
     0

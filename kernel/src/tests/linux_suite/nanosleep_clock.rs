@@ -89,7 +89,12 @@ pub fn clock_nanosleep_bad_clock_and_flags() -> Result<(), String> {
     let req = [0i64, 0i64];
     let mut rem = [0i64; 2];
 
+    // There is a clock of the process's own time, but nobody can wait for it.
+    const EOPNOTSUPP: u64 = (-95i64) as u64;
     let ret = clock_nanosleep(2, 0, &req, &mut rem);
+    check!(ret == EOPNOTSUPP, "the process's time: {ret:#x}");
+
+    let ret = clock_nanosleep(10, 0, &req, &mut rem);
     check!(ret == EINVAL, "unknown clock accepted: {ret:#x}");
 
     let ret = clock_nanosleep(CLOCK_MONOTONIC, 2, &req, &mut rem);

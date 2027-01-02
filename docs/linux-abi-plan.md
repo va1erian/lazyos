@@ -204,6 +204,16 @@
 > `WaitChild` of `os.lazy.process.v1` is the same through Messenger:
 > [`architecture/wait-signals.md`](architecture/wait-signals.md).
 
+> **Processor time.** `CLOCK_PROCESS_CPUTIME_ID`, `CLOCK_THREAD_CPUTIME_ID` and
+> the ids of `clock_getcpuclockid` and `pthread_getcpuclockid` show it in
+> nanoseconds, `times`, `getrusage`, `wait4` and `waitid` split it into the
+> program's and the kernel's and give a parent that of its children, and
+> `timer_create` takes the clocks of the caller's own process and threads.
+> `Describe` of `os.lazy.process.v1` tells the same. A clock id that names nothing
+> is `EINVAL`, where it used to be the wall clock. Nobody can sleep on processor
+> time (`EOPNOTSUPP`), and another user's is told in whole ticks
+> ([`architecture/cpu-time.md`](architecture/cpu-time.md)).
+>
 > **Copies inside the kernel.** `copy_file_range` (326) copies between regular
 > files and memfds, also of different filesystems, and `sendfile` takes files at
 > both ends and an offset; `CopyRange` of `os.lazy.vfs.v1` is the same through
@@ -243,10 +253,8 @@
 > `sched_setscheduler` and its like in the library (`ENOSYS`), so programs
 > linked with it reach them through `pthread_setschedparam` and raw calls
 > only. `SCHED_IDLE` ignores the
-> attr's nice value and keeps the task's own, as Linux does. LTP's `nice05`
-> fails for another reason: the CPU-time clocks (`CLOCK_THREAD_CPUTIME_ID` and
-> those of `pthread_getcpuclockid`) return the wall clock, so it compares two
-> readings of that. Tests:
+> attr's nice value and keeps the task's own, as Linux does.
+> Tests:
 > `compat_schedattr_*` (a two-thread soak, the same-process rule, dead slots,
 > odd pids, the guard-demotion case) and `compat_sched_*`.
 >

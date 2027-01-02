@@ -3907,9 +3907,14 @@ pub static INTERFACES: &[Interface] = &[
                 fields: &[Field { name: "real", id: 1, ty: Ty::U32 }, Field { name: "effective", id: 2, ty: Ty::U32 }, Field { name: "saved", id: 3, ty: Ty::U32 }],
             },
             Struct {
+                name: "CpuTime",
+                doc: "Time on the processor, in nanoseconds.",
+                fields: &[Field { name: "user", id: 1, ty: Ty::U64 }, Field { name: "system", id: 2, ty: Ty::U64 }],
+            },
+            Struct {
                 name: "ProcessInfo",
                 doc: "One process, or one thread of it.",
-                fields: &[Field { name: "pid", id: 1, ty: Ty::U32 }, Field { name: "tid", id: 2, ty: Ty::U32 }, Field { name: "parent", id: 3, ty: Ty::U32 }, Field { name: "group", id: 4, ty: Ty::U32 }, Field { name: "session", id: 5, ty: Ty::U32 }, Field { name: "state", id: 6, ty: Ty::Enum("RunState") }, Field { name: "threads", id: 7, ty: Ty::U32 }, Field { name: "nice", id: 8, ty: Ty::I32 }, Field { name: "cpu_ticks", id: 9, ty: Ty::U64 }, Field { name: "name", id: 10, ty: Ty::String }, Field { name: "user", id: 11, ty: Ty::Option(&Ty::Struct("OwnerIds")) }, Field { name: "owner_group", id: 12, ty: Ty::Option(&Ty::Struct("OwnerIds")) }],
+                fields: &[Field { name: "pid", id: 1, ty: Ty::U32 }, Field { name: "tid", id: 2, ty: Ty::U32 }, Field { name: "parent", id: 3, ty: Ty::U32 }, Field { name: "group", id: 4, ty: Ty::U32 }, Field { name: "session", id: 5, ty: Ty::U32 }, Field { name: "state", id: 6, ty: Ty::Enum("RunState") }, Field { name: "threads", id: 7, ty: Ty::U32 }, Field { name: "nice", id: 8, ty: Ty::I32 }, Field { name: "cpu_ticks", id: 9, ty: Ty::U64 }, Field { name: "name", id: 10, ty: Ty::String }, Field { name: "user", id: 11, ty: Ty::Option(&Ty::Struct("OwnerIds")) }, Field { name: "owner_group", id: 12, ty: Ty::Option(&Ty::Struct("OwnerIds")) }, Field { name: "time", id: 13, ty: Ty::Struct("CpuTime") }, Field { name: "children_time", id: 14, ty: Ty::Struct("CpuTime") }],
             },
             Struct {
                 name: "SystemInfo",
@@ -3924,7 +3929,7 @@ pub static INTERFACES: &[Interface] = &[
             Struct {
                 name: "ChildNews",
                 doc: "",
-                fields: &[Field { name: "pid", id: 1, ty: Ty::U32 }, Field { name: "user", id: 2, ty: Ty::U32 }, Field { name: "change", id: 3, ty: Ty::Enum("ChildChange") }, Field { name: "value", id: 4, ty: Ty::U32 }],
+                fields: &[Field { name: "pid", id: 1, ty: Ty::U32 }, Field { name: "user", id: 2, ty: Ty::U32 }, Field { name: "change", id: 3, ty: Ty::Enum("ChildChange") }, Field { name: "value", id: 4, ty: Ty::U32 }, Field { name: "time", id: 5, ty: Ty::Struct("CpuTime") }],
             },
         ],
         enums: &[

@@ -6,6 +6,7 @@
 use super::sweep_space::{cleanup, in_space, sweep_with_active, victim, Victim, STACK_TOP};
 use super::*;
 use crate::process::linux::abi;
+use crate::task::signal::SIGCONT;
 
 const RTMAX: u8 = 64;
 const KILL: u64 = 62;
@@ -288,14 +289,21 @@ pub fn soak_every_signal() -> Result<(), String> {
             }
         }
         check!(
-            signal::pending(v.slot) == !signal::UNCATCHABLE
+            signal::pending(v.slot) == !signal::UNCATCHABLE & !signal::bit(SIGCONT)
                 && task::harness::state(v.slot) == Some(TaskState::Runnable),
             "round {round}: pending {:#x}, state {:?}",
             signal::pending(v.slot),
             task::harness::state(v.slot)
         );
         signal::set_blocked(v.slot, 0);
-        for sig in caught() {
+        // The stops sent after it took `SIGCONT` back: that comes last, alone.
+        for sig in caught()
+            .filter(|&sig| sig != SIGCONT)
+            .chain(core::iter::once(SIGCONT))
+        {
+            if sig == SIGCONT {
+                send(v.slot, sig)?;
+            }
             let mask = deliver_and_return(&v, sig).map_err(|e| format!("round {round}: {e}"))?;
             check!(mask == 0, "round {round}: {sig} restored {mask:#x}");
         }

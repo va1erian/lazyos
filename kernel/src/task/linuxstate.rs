@@ -59,6 +59,9 @@ pub struct LinuxExtras {
     pub leads: bool,
     /// CPU time of the process's ended threads; kept on the leader.
     pub gone: super::cpustat::Gone,
+    /// What the children ran for that the process has collected, and theirs; kept on
+    /// the leader.
+    pub children: super::cputime::Spent,
     /// `prctl(PR_SET_PDEATHSIG)`: the signal sent to this process when its
     /// parent process exits (0: none). Kept on the thread-group leader, which
     /// is the task the parent's `fork` created; a fork clears it.
@@ -167,6 +170,7 @@ pub(super) fn for_thread(parent: &mut Task, leader: usize, share: ThreadShare) -
         thread_signals: 0,
         leads: false,
         gone: super::cpustat::Gone::default(),
+        children: super::cputime::Spent::default(),
         pdeathsig: parent.linux.pdeathsig,
         jobs: super::jobs::Jobs::default(),
     }

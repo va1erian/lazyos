@@ -192,6 +192,19 @@ The three ids of a user or a group (`docs/architecture/identity.md`).
 let value = sys::process::new_owner_ids();
 ```
 
+### `CpuTime`
+
+Time on the processor, in nanoseconds.
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `user` | `U64` | int |
+| `system` | `U64` | int |
+
+```rhai
+let value = sys::process::new_cpu_time();
+```
+
 ### `ProcessInfo`
 
 One process, or one thread of it.
@@ -210,6 +223,8 @@ One process, or one thread of it.
 | `name` | `String` | string |
 | `user` | `Option<OwnerIds>` | map (`OwnerIds`) or () |
 | `owner_group` | `Option<OwnerIds>` | map (`OwnerIds`) or () |
+| `time` | `CpuTime` | map (`CpuTime`) |
+| `children_time` | `CpuTime` | map (`CpuTime`) |
 
 ```rhai
 let value = sys::process::new_process_info();
@@ -253,6 +268,7 @@ let value = sys::process::new_scheduling();
 | `user` | `U32` | int |
 | `change` | `ChildChange` | string (`ChildChange` variant) |
 | `value` | `U32` | int |
+| `time` | `CpuTime` | map (`CpuTime`) |
 
 ```rhai
 let value = sys::process::new_child_news();

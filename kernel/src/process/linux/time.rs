@@ -10,7 +10,8 @@ use crate::user_ptr;
 
 use crate::ipc::credentials::{self, CAP_SYS_TIME};
 
-use super::errno::{err, EFAULT, EINTR, EINVAL, EPERM};
+use super::clocks::Clock;
+use super::errno::{err, EFAULT, EINTR, EINVAL, EOPNOTSUPP, EPERM};
 use super::uaccess::fill_random;
 
 pub(super) const CLOCK_REALTIME: u64 = 0;
@@ -53,19 +54,10 @@ pub(super) fn write_duration(out: u64, ns: u64, unit: u64) -> Result<(), u64> {
         .map_err(|_| err(EFAULT))
 }
 
-/// `CLOCK_MONOTONIC_RAW`, `CLOCK_MONOTONIC_COARSE` and `CLOCK_BOOTTIME`: the
-/// same boot-relative clock here (nothing is slewed, and suspend does not
-/// exist).
-const MONOTONIC_ALIASES: [u64; 3] = [4, 6, 7];
-
+/// `clock_gettime(clock, tp)`.
 pub(super) fn sys_clock_gettime(clock: u64, out: u64) -> u64 {
-    // The monotonic clocks count from boot with the TSC's sub-tick
-    // resolution (`arch::time`); everything else is wall time.
-    let (seconds, nanos) = if clock == CLOCK_MONOTONIC || MONOTONIC_ALIASES.contains(&clock) {
-        let ns = crate::arch::time::monotonic_ns();
-        ((ns / 1_000_000_000) as i64, (ns % 1_000_000_000) as u32)
-    } else {
-        crate::wallclock::now_ns()
+    let Some((seconds, nanos)) = Clock::named(clock).and_then(Clock::read) else {
+        return err(EINVAL);
     };
     match write_timespec(out, seconds as u64, u64::from(nanos)) {
         Ok(()) => 0,
@@ -80,7 +72,11 @@ pub(super) fn write_timespec(out: u64, sec: u64, nsec: u64) -> Result<(), user_p
     user_ptr::try_write_field::<i64>(out, 8, nsec as i64)
 }
 
-pub(super) fn sys_clock_getres(out: u64) -> u64 {
+/// `clock_getres(clock, res)`.
+pub(super) fn sys_clock_getres(clock: u64, out: u64) -> u64 {
+    if Clock::named(clock).and_then(Clock::read).is_none() {
+        return err(EINVAL);
+    }
     // A null `res` only asks whether the clock exists. 1 ns with a
     // calibrated TSC, the 10 ms tick without one.
     if out == 0 {
@@ -134,14 +130,18 @@ pub(super) fn sys_clock_settime(clock: u64, ts: u64) -> u64 {
 /// relative, clock-independent) and `clock_nanosleep` (relative or, with
 /// `TIMER_ABSTIME`, an absolute deadline on `clock`).
 ///
-/// `clock` must be `CLOCK_REALTIME` or `CLOCK_MONOTONIC`, `flags` must
-/// contain no bits beyond `TIMER_ABSTIME`, and `req`'s nanoseconds must be a
-/// canonical `0..1_000_000_000` — matching Linux's `-EINVAL` for an unknown
-/// clock, unknown flags, or a malformed timespec.
+/// `flags` must contain no bits beyond `TIMER_ABSTIME`, and `req`'s nanoseconds
+/// must be a canonical `0..1_000_000_000`, matching Linux's `-EINVAL` for an
+/// unknown clock, unknown flags, or a malformed timespec. Nobody sleeps on
+/// processor time here (`EOPNOTSUPP`): Linux lets a program wait for that of a
+/// process, its own threads' not.
 pub(super) fn sys_clock_nanosleep(clock: u64, flags: u64, req: u64, rem: u64) -> u64 {
-    if clock != CLOCK_REALTIME && clock != CLOCK_MONOTONIC {
-        return err(EINVAL);
-    }
+    let on_wall = match Clock::timed(clock) {
+        Ok(Some(Clock::Wall)) => true,
+        Ok(Some(Clock::Monotonic)) => false,
+        Ok(None) => return err(EINVAL),
+        Ok(Some(Clock::Cpu { .. })) | Err(()) => return err(EOPNOTSUPP),
+    };
     if flags & !TIMER_ABSTIME != 0 {
         return err(EINVAL);
     }
@@ -159,11 +159,11 @@ pub(super) fn sys_clock_nanosleep(clock: u64, flags: u64, req: u64, rem: u64) ->
     // timer ends the sleep when it is due, not at the next 10 ms tick. The
     // sleep queue is never notified; expiry is what makes this return,
     // exactly like a timeout.
-    if absolute && clock == CLOCK_REALTIME {
+    if absolute && on_wall {
         return sleep_until_realtime(sec as u64, nsec as u64);
     }
     let deadline = if absolute {
-        clock_deadline_ns(clock, sec as u64, nsec as u64)
+        timespec_ns(sec as u64, nsec as u64)
     } else {
         deadline_after_ns(timespec_ns(sec as u64, nsec as u64))
     };
