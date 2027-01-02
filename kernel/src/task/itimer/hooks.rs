@@ -23,7 +23,7 @@ pub fn check_for_test() -> Result<(), &'static str> {
         let wall_armed = table
             .timers
             .iter()
-            .filter(|t| t.used && t.armed && !t.kind.is_cpu())
+            .filter(|t| t.used && t.armed && !t.kind.is_cpu() && !t.clock.is_cpu())
             .count();
         if wall_armed != table.queue.len() {
             return Err("armed wall-clock timers and queue entries disagree");
@@ -35,6 +35,14 @@ pub fn check_for_test() -> Result<(), &'static str> {
             .count();
         if cpu_armed != table.cpu_armed {
             return Err("armed CPU timers and the counter disagree");
+        }
+        let clocks_armed = table
+            .timers
+            .iter()
+            .filter(|t| t.used && t.armed && t.clock.is_cpu())
+            .count();
+        if clocks_armed != table.clocks_armed {
+            return Err("armed timers of CPU-time clocks and the counter disagree");
         }
         Ok(())
     })

@@ -11,12 +11,14 @@
 
 use crate::ipc::credentials::{self, CAP_SYS_ADMIN};
 use crate::task;
-use crate::task::itimer::{self, Caller, Kind, Notify, Reading};
+use crate::task::cputime::{self, Spent, Whose};
+use crate::task::itimer::{self, Caller, Kind, Notify, Reading, Start};
 use crate::task::signal;
 use crate::user_ptr;
 
-use super::errno::{err, EAGAIN, EFAULT, EINVAL};
-use super::time::{clock_deadline_ns, now_ns, CLOCK_MONOTONIC, CLOCK_REALTIME};
+use super::clocks::Clock;
+use super::errno::{err, EAGAIN, EFAULT, EINVAL, EOPNOTSUPP};
+use super::time::now_ns;
 use crate::mem::AddressSpace;
 
 const NS_PER_SEC: u64 = 1_000_000_000;
@@ -29,9 +31,6 @@ const ITIMER_PROF: u64 = 2;
 const SIGEV_SIGNAL: i32 = 0;
 const SIGEV_NONE: i32 = 1;
 const SIGEV_THREAD_ID: i32 = 4;
-
-/// `CLOCK_BOOTTIME`: this kernel's monotonic clock under another name.
-const CLOCK_BOOTTIME: u64 = 7;
 
 const TIMER_ABSTIME: u64 = 1;
 
@@ -180,7 +179,7 @@ pub(super) fn sys_getitimer(which: u64, current: u64) -> u64 {
 
 /// Whether `signo` may be a timer's signal: a real signal number, and not
 /// one that acts on the whole process from the interrupt that sends it
-/// (`SIGKILL`, `SIGSTOP`) or is job control (`SIGCONT` and the tty stops).
+/// (`SIGKILL`, `SIGSTOP` and the tty stops).
 fn timer_signal_ok(signo: i32) -> bool {
     let Ok(signo) = u8::try_from(signo) else {
         return false;
@@ -189,26 +188,57 @@ fn timer_signal_ok(signo: i32) -> bool {
         && (signo as usize) < signal::NSIG
         && !matches!(
             signo,
-            signal::SIGKILL
-                | signal::SIGSTOP
-                | signal::SIGCONT
-                | signal::SIGTSTP
-                | signal::SIGTTIN
-                | signal::SIGTTOU
+            signal::SIGKILL | signal::SIGSTOP | signal::SIGTSTP | signal::SIGTTIN | signal::SIGTTOU
         )
+}
+
+/// The clock `id` names for a timer, or the errno. Another process's processor
+/// time is none: its end would leave a timer that nobody drives.
+fn timer_clock(id: u64) -> Result<itimer::Clock, u64> {
+    let clock = Clock::timed(id).map_err(|()| err(EOPNOTSUPP))?;
+    match clock.ok_or(err(EINVAL))? {
+        Clock::Wall => Ok(itimer::Clock::Wall),
+        Clock::Monotonic => Ok(itimer::Clock::Monotonic),
+        Clock::Cpu { user: true, .. } => Err(err(EOPNOTSUPP)),
+        Clock::Cpu { whose, .. } => match whose {
+            Whose::Process(pid) if pid == task::linuxstate::tgid() => Ok(itimer::Clock::Process),
+            Whose::Process(_) => Err(err(EINVAL)),
+            Whose::Thread(slot) => Ok(itimer::Clock::Thread {
+                slot,
+                generation: signal::thread_generation(slot),
+            }),
+        },
+    }
+}
+
+/// What the clock of one of the caller's timers shows. That of a thread that has
+/// ended stands still, at 0.
+fn now_on(clock: itimer::Clock) -> u64 {
+    let whose = match clock {
+        itimer::Clock::Wall | itimer::Clock::Monotonic => return now_ns(),
+        itimer::Clock::Process => Whose::Process(task::linuxstate::tgid()),
+        itimer::Clock::Thread { slot, generation } => {
+            if signal::thread_generation(slot) != generation {
+                return 0;
+            }
+            Whose::Thread(slot)
+        }
+    };
+    cputime::spent(whose).map_or(0, Spent::total)
 }
 
 /// `timer_create(clockid, sevp, timerid)`.
 ///
 /// `SIGEV_SIGNAL`, `SIGEV_THREAD_ID` and `SIGEV_NONE` are accepted (musl's
 /// `SIGEV_THREAD` is built on `SIGEV_THREAD_ID`); `sevp == NULL` means
-/// `SIGEV_SIGNAL` with `SIGALRM` and the timer id as the value. Only
-/// `CLOCK_REALTIME`, `CLOCK_MONOTONIC` and `CLOCK_BOOTTIME` are timer clocks
-/// (the CPU-time clocks are `EINVAL`).
+/// `SIGEV_SIGNAL` with `SIGALRM` and the timer id as the value. A timer runs on
+/// the wall clock, on the time since boot or on the processor time of the
+/// caller's process or a thread of it ([`timer_clock`]).
 pub(super) fn sys_timer_create(clock: u64, sevp: u64, timerid: u64) -> u64 {
-    if clock != CLOCK_REALTIME && clock != CLOCK_MONOTONIC && clock != CLOCK_BOOTTIME {
-        return err(EINVAL);
-    }
+    let clock = match timer_clock(clock) {
+        Ok(clock) => clock,
+        Err(errno) => return errno,
+    };
     let me = task::current();
     let aspace = arming_process();
     let (notify, signo, value) = if sevp == 0 {
@@ -245,16 +275,7 @@ pub(super) fn sys_timer_create(clock: u64, sevp: u64, timerid: u64) -> u64 {
         }
         (notify, signo as u8, Some(value))
     };
-    let id = match itimer::create(
-        aspace,
-        me,
-        caller(),
-        notify,
-        signo,
-        value,
-        // `CLOCK_BOOTTIME` is the monotonic clock here.
-        if clock == CLOCK_REALTIME { 0 } else { 1 },
-    ) {
+    let id = match itimer::create(aspace, me, caller(), notify, signo, value, clock) {
         Ok(id) => id,
         Err(error) => return timer_error(error),
     };
@@ -271,7 +292,7 @@ pub(super) fn sys_timer_settime(id: u64, flags: u64, new: u64, old: u64) -> u64 
         return err(EINVAL);
     }
     if new == 0 {
-        return err(EFAULT);
+        return err(EINVAL);
     }
     let (value, interval) = match read_spec(new, 1) {
         Ok(spec) => spec,
@@ -282,17 +303,14 @@ pub(super) fn sys_timer_settime(id: u64, flags: u64, new: u64, old: u64) -> u64 
     let Ok(clock) = itimer::clock_of(aspace, id) else {
         return err(EINVAL);
     };
-    let now = now_ns();
-    let start = if value == 0 {
-        None
-    } else if flags & TIMER_ABSTIME != 0 {
-        Some(clock_deadline_ns(
-            clock as u64,
-            value / NS_PER_SEC,
-            value % NS_PER_SEC,
-        ))
-    } else {
-        Some(now.saturating_add(value))
+    let now = now_on(clock);
+    let start = match (value, flags & TIMER_ABSTIME != 0, clock) {
+        (0, _, _) => Start::Never,
+        (_, false, _) => Start::At(now.saturating_add(value)),
+        (_, true, itimer::Clock::Wall) => {
+            Start::AtWall(crate::wallclock::since_boot_ns(value.into()))
+        }
+        (_, true, _) => Start::At(value),
     };
     match itimer::settime(aspace, id, now, start, interval) {
         Ok(previous) => {
@@ -309,7 +327,10 @@ pub(super) fn sys_timer_settime(id: u64, flags: u64, new: u64, old: u64) -> u64 
 
 /// `timer_gettime(timerid, cur)`.
 pub(super) fn sys_timer_gettime(id: u64, current: u64) -> u64 {
-    match itimer::gettime(process(), id as i32, now_ns()) {
+    let (aspace, id) = (process(), id as i32);
+    let reading =
+        itimer::clock_of(aspace, id).and_then(|clock| itimer::gettime(aspace, id, now_on(clock)));
+    match reading {
         Ok(reading) => match write_spec(current, reading, 1) {
             Ok(()) => 0,
             Err(errno) => errno,

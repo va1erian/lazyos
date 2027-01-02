@@ -4,11 +4,12 @@
 
 use super::*;
 use crate::ipc::credentials::{self, Cred, CAP_SYS_ADMIN};
-use crate::task::itimer::{Caller, Kind, Notify};
+use crate::task::itimer::{Caller, Clock, Kind, Notify, Start};
 use crate::task::signal::{Disposition, SIGALRM, SIGUSR1, SI_KERNEL};
 use crate::task::{TaskState, WaitKind};
 
 const SIGEV_SIGNAL: u64 = 0;
+const SIGEV_THREAD_ID: u64 = 4;
 const ABSTIME: u64 = 1;
 
 /// Give slot `slot` an identity with or without `CAP_SYS_ADMIN`.
@@ -72,8 +73,8 @@ pub fn pending_signal_is_cheap() -> Result<(), String> {
         );
         ids.push(id);
     }
-    let floor = interval_of(ids[0])?;
-    check!(floor == 1_000_000, "the unprivileged floor is {floor} ns");
+    let interval = interval_of(ids[0])?;
+    check!(interval == 100_000, "it repeats every {interval} ns");
     let before = itimer::fired_total();
     let start = now();
     for k in 1..=500u64 {
@@ -90,9 +91,10 @@ pub fn pending_signal_is_cheap() -> Result<(), String> {
         "the signal was never queued"
     );
     let over = overrun_of(ids[5]);
+    // Looked at every 1 ms only, but counted as asked for.
     check!(
-        (480..=500).contains(&over),
-        "timer_getoverrun counted {over} of ~500 expiries"
+        (4_980..=5_001).contains(&over),
+        "timer_getoverrun counted {over} of ~5000 expiries"
     );
     itimer::check_for_test()?;
     finish(&[p])
@@ -127,13 +129,50 @@ pub fn ignored_and_floors() -> Result<(), String> {
     }
     signal::harness::clear_pending(p);
 
+    // `SIGCONT` by default does nothing to a process that runs, so it is not sent
+    // either; a stop that waits is taken back by the first, and that is all.
+    itimer::delete(task::aspace_of(p).ok_or("no aspace")?, id).map_err(|e| format!("{e:?}"))?;
+    let goes_on = create(&sigevent(18, SIGEV_SIGNAL, 0)).map_err(|e| format!("{e:#x}"))?;
+    for (stop, sends) in [(false, 0), (true, 1)] {
+        signal::set_blocked(p, bit(20));
+        if stop {
+            let info = signal::SigInfo::kernel();
+            signal::send_to_slot(task::KERNEL_TASK, p, 20, info).map_err(|e| format!("{e:?}"))?;
+        }
+        settime(goes_on, 0, [0, 1_000_000, 0, 1_000_000]);
+        let (start, before) = (now(), itimer::fired_total());
+        for k in 1..=100u64 {
+            itimer::fire_due(start + k * 1_000_000);
+        }
+        let sent = itimer::fired_total() - before;
+        check!(sent == sends, "SIGCONT sent {sent} times (stop: {stop})");
+        check!(pending(p) & bit(20) == 0, "the stop still waits");
+    }
+    // Blocked, one for the process and one for the thread wait beside each other.
+    let alone = create(&sigevent(18, SIGEV_SIGNAL | SIGEV_THREAD_ID, p as u32))
+        .map_err(|e| format!("{e:#x}"))?;
+    signal::set_blocked(p, bit(18));
+    settime(goes_on, 0, [0, 1_000_000, 0, 1_000_000]);
+    settime(alone, 0, [0, 1_000_000, 0, 1_000_000]);
+    let (start, before) = (now(), itimer::fired_total());
+    for k in 1..=100u64 {
+        itimer::fire_due(start + k * 1_000_000);
+    }
+    let sent = itimer::fired_total() - before;
+    check!(sent == 2, "two blocked SIGCONT timers sent {sent} times");
+    itimer::delete(task::aspace_of(p).ok_or("no aspace")?, alone).map_err(|e| format!("{e:?}"))?;
+    itimer::delete(task::aspace_of(p).ok_or("no aspace")?, goes_on)
+        .map_err(|e| format!("{e:?}"))?;
+    signal::harness::clear_pending(p);
+    signal::set_blocked(p, u64::MAX);
+
     // Privileged: the floor is 100 us.
     identity(p, true);
     let fast = create(&event).map_err(|e| format!("create {e:#x}"))?;
     check!(settime(fast, 0, [0, 100_000, 0, 100_000]) == 0, "settime");
     let floor = interval_of(fast)?;
     check!(floor == 100_000, "the privileged floor is {floor} ns");
-    check!(itimer::in_use() == 2, "{} timers", itimer::in_use());
+    check!(itimer::in_use() == 1, "{} timers", itimer::in_use());
 
     // Exact overrun accounting with one timer and a blocked signal.
     itimer::forget(task::aspace_of(p).ok_or("no aspace")?);
@@ -171,7 +210,7 @@ pub fn pools() -> Result<(), String> {
                 Notify::Process,
                 SIGUSR1,
                 None,
-                1,
+                Clock::Monotonic,
             )
             .map_err(|e| format!("space {space}: {e:?}"))?;
         }
@@ -184,7 +223,7 @@ pub fn pools() -> Result<(), String> {
             Notify::Process,
             SIGUSR1,
             None,
-            1
+            Clock::Monotonic
         ) == Err(itimer::Error::NoSpace),
         "the POSIX pool did not run out"
     );
@@ -217,7 +256,7 @@ pub fn pools() -> Result<(), String> {
                 Notify::Process,
                 SIGUSR1,
                 None,
-                1,
+                Clock::Monotonic,
             )
             .map_err(|e| format!("uid space {space}: {e:?}"))?;
         }
@@ -229,7 +268,7 @@ pub fn pools() -> Result<(), String> {
         Notify::Process,
         SIGUSR1,
         None,
-        1,
+        Clock::Monotonic,
     );
     check!(
         third == Err(itimer::Error::NoSpace),
@@ -243,8 +282,16 @@ pub fn pools() -> Result<(), String> {
     for space in 0..itimer::MAX_POSIX_PER_UID / per {
         for _ in 0..per {
             let space = crate::mem::AddressSpace::from_raw(u64::MAX - 20 + space as u64);
-            itimer::create(space, 1, root, Notify::Process, SIGUSR1, None, 1)
-                .map_err(|error| format!("root: {error:?}"))?;
+            itimer::create(
+                space,
+                1,
+                root,
+                Notify::Process,
+                SIGUSR1,
+                None,
+                Clock::Monotonic,
+            )
+            .map_err(|error| format!("root: {error:?}"))?;
         }
     }
     let me = task::current();
@@ -267,7 +314,7 @@ pub fn pools() -> Result<(), String> {
             Notify::Process,
             SIGUSR1,
             None,
-            1
+            Clock::Monotonic
         )
         .is_ok(),
         "another user was refused"
@@ -286,7 +333,7 @@ pub fn signo_validated() -> Result<(), String> {
         (u32::MAX, false),
         (0, false),
         (65, false),
-        (18, false), // SIGCONT
+        (18, true),  // SIGCONT
         (20, false), // SIGTSTP
         (9, false),
         (64, true),
@@ -320,12 +367,21 @@ pub fn generation() -> Result<(), String> {
         generation,
     };
     let id = |notify| {
-        itimer::create(aspace, p, Caller::KERNEL, notify, SIGUSR1, None, 1)
-            .map_err(|e| format!("{e:?}"))
+        itimer::create(
+            aspace,
+            p,
+            Caller::KERNEL,
+            notify,
+            SIGUSR1,
+            None,
+            Clock::Monotonic,
+        )
+        .map_err(|e| format!("{e:?}"))
     };
     let start = now();
     let stale_id = id(stale)?;
-    itimer::settime(aspace, stale_id, start, Some(start + 1), 0).map_err(|e| format!("{e:?}"))?;
+    itimer::settime(aspace, stale_id, start, Start::At(start + 1), 0)
+        .map_err(|e| format!("{e:?}"))?;
     let before = itimer::fired_total();
     itimer::fire_due(start + NS);
     check!(
@@ -333,7 +389,8 @@ pub fn generation() -> Result<(), String> {
         "a timer for an earlier task in the slot signalled the thread"
     );
     let live_id = id(live)?;
-    itimer::settime(aspace, live_id, start, Some(start + 1), 0).map_err(|e| format!("{e:?}"))?;
+    itimer::settime(aspace, live_id, start, Start::At(start + 1), 0)
+        .map_err(|e| format!("{e:?}"))?;
     itimer::fire_due(start + NS);
     check!(
         signal::pending_thread(thread) & bit(SIGUSR1) != 0,

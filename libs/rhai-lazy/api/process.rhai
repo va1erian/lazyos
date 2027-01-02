@@ -107,11 +107,18 @@ fn new_owner_ids() {
     #{ real: 0, effective: 0, saved: 0 }
 }
 
+/// A `CpuTime` with every field at its zero value.
+///
+/// Time on the processor, in nanoseconds.
+fn new_cpu_time() {
+    #{ user: 0, system: 0 }
+}
+
 /// A `ProcessInfo` with every field at its zero value.
 ///
 /// One process, or one thread of it.
 fn new_process_info() {
-    #{ pid: 0, tid: 0, parent: 0, group: 0, session: 0, state: "Running", threads: 0, nice: 0, cpu_ticks: 0, name: "", user: (), owner_group: () }
+    #{ pid: 0, tid: 0, parent: 0, group: 0, session: 0, state: "Running", threads: 0, nice: 0, cpu_ticks: 0, name: "", user: (), owner_group: (), time: new_cpu_time(), children_time: new_cpu_time() }
 }
 
 /// A `SystemInfo` with every field at its zero value.
@@ -128,7 +135,7 @@ fn new_scheduling() {
 
 /// A `ChildNews` with every field at its zero value.
 fn new_child_news() {
-    #{ pid: 0, user: 0, change: "Exited", value: 0 }
+    #{ pid: 0, user: 0, change: "Exited", value: 0, time: new_cpu_time() }
 }
 
 // The variants of `RunState`, in wire order.

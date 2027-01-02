@@ -192,9 +192,10 @@ pub fn absolute_and_clocks() -> Result<(), String> {
         create(CLOCK_BOOTTIME, None).is_ok(),
         "CLOCK_BOOTTIME refused"
     );
-    for clock in [2, 3, 4, 99] {
+    const EOPNOTSUPP: u64 = (-95i64) as u64;
+    for (clock, errno) in [(4, EOPNOTSUPP), (9, EOPNOTSUPP), (10, EINVAL), (99, EINVAL)] {
         check!(
-            create(clock, None) == Err(EINVAL),
+            create(clock, None) == Err(errno),
             "timer clock {clock} accepted"
         );
     }

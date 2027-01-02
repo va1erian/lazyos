@@ -172,7 +172,7 @@ pub fn nap() {
     super::preempt::nap_begin();
     // The halt drops the entry lock (S8.3b): another CPU may enter the
     // kernel meanwhile, and the interrupt that ends it takes the lock back.
-    crate::sync::entry::halt();
+    super::cputime::halted(crate::sync::entry::halt);
     super::preempt::nap_end();
     crate::perf::irqoff_resume();
     crate::latency::irqoff::resume();

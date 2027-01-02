@@ -8,6 +8,7 @@
 //! in the scheduler, so who is told is only noted there ([`UNTOLD`]), and
 //! [`tell`] does it once the table is free.
 
+use super::cputime::{self, Spent};
 use super::family::{is_child_of, leader_of, members, reapable, same_process};
 use super::signal::{self, DefaultAction, SigInfo, SIGCONT};
 use super::slotmask::SlotMask;
@@ -248,6 +249,13 @@ fn user_of(slot: usize) -> u32 {
     credentials::ids_of(slot, Whose::User).real
 }
 
+/// Whether `slot`'s process has stopped or is about to.
+pub(super) fn stopping(slot: usize) -> bool {
+    let tasks = TASKS.lock();
+    let leader = tasks[leader_of(&tasks, slot)].as_ref();
+    leader.is_some_and(|task| task.linux.jobs.stopping.is_some())
+}
+
 /// What a wait wants to hear of.
 #[derive(Clone, Copy)]
 pub struct Want {
@@ -263,6 +271,8 @@ pub struct News {
     /// The child's real user.
     pub uid: u32,
     pub change: Change,
+    /// The time the child, and the children it collected, have run for.
+    pub spent: Spent,
 }
 
 /// Why a wait ended without news.
@@ -329,11 +339,16 @@ pub fn has_child(filter: ChildFilter, ended: bool) -> bool {
 fn ending(filter: ChildFilter, keep: bool) -> Option<News> {
     let (pid, status, signal) = peek_child_filtered(filter)?;
     let uid = user_of(pid);
+    let spent = cputime::of_child(pid);
     if !keep {
         reap_child_filtered(ChildFilter::Pid(pid))?;
     }
-    let change = Change::ending(status, signal);
-    Some(News { pid, uid, change })
+    Some(News {
+        pid,
+        uid,
+        change: Change::ending(status, signal),
+        spent,
+    })
 }
 
 /// A child that has stopped or gone on.
@@ -357,6 +372,10 @@ fn change(filter: ChildFilter, want: Want, keep: bool) -> Option<News> {
         jobs.change = None;
     }
     drop(tasks);
-    let uid = user_of(pid);
-    Some(News { pid, uid, change })
+    Some(News {
+        pid,
+        uid: user_of(pid),
+        change,
+        spent: cputime::of_child(pid),
+    })
 }

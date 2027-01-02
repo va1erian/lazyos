@@ -250,7 +250,8 @@ runnable by hand from BusyBox `sh` (see "Native programs from `sh`" below).
   (`nanosleep`, `clock_nanosleep`, `clock_gettime`/`clock_getres` (the
   monotonic clocks read `arch::time::monotonic_ns`: PIT ticks plus the
   calibrated TSC's progress within the tick, so 1 ns resolution; realtime adds
-  the wall-clock offset to it),
+  the wall-clock offset to it; those of processor time are in
+  [cpu-time.md](cpu-time.md)),
   `gettimeofday`, `getrandom`, `uname`, `access`, `umask`, `arch_prctl`,
   `sched_getaffinity`, `getcpu` (309), and the scheduler calls below).
   Everything else logs `ENOSYS <nr> <name>`; the bench's
@@ -556,8 +557,9 @@ jq and ripgrep, each a bench row, plus the `compat` fixture. Gaps:
 seals; the umask is global, not per process. `alarm`, `setitimer`/`getitimer` and POSIX timers
 (`timer_create` with `SIGEV_SIGNAL`/`SIGEV_THREAD_ID`/`SIGEV_NONE`) exist
 (issue #535: `task/itimer.rs`, `process/linux/timers.rs`; wall-clock timers
-share the deadline timer, CPU-time timers are charged per scheduler tick, so
-they are tick-granular; `fork` gives the child none, `execve` keeps the
+share the deadline timer, `ITIMER_VIRTUAL` and `ITIMER_PROF` are charged per
+scheduler tick, and timers on a CPU-time clock are looked at then, so all of these
+are tick-granular; one armed for a time of `CLOCK_REALTIME` moves when that is set; `fork` gives the child none, `execve` keeps the
 interval timers; tests `itimer_suite`, fixture `alarm`). `SCM_RIGHTS`,
 `memfd_create` and `MAP_SHARED` memfd mappings exist (issue #771, see
 "Descriptor passing and shared memory" below). `link`/`linkat` make hard links on

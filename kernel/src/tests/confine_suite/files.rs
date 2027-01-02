@@ -418,6 +418,11 @@ pub fn proc_shows_itself() -> Result<(), String> {
             process::describe(me, None).is_some() && process::threads(me, 0) == Some(vec![me]),
             "its own process"
         );
+        let clock = |pid| process::cpu_time(task::cputime::Whose::Process(pid));
+        check!(
+            clock(other).is_none() && clock(me).is_some(),
+            "the processor time of another process"
+        );
         check!(opens("/proc", O_RDONLY), "/proc");
         check!(opens("/proc/sys/kernel/pid_max", O_RDONLY), "pid_max");
         task::harness::switch_current(task::KERNEL_TASK);

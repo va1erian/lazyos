@@ -847,6 +847,7 @@ The processes of the system, and what the system says about itself
 | `wait_child(pid, changes, keep, wait_ms)` | `WaitChild(pid: U32, changes: Bool, keep: Bool, wait_ms: U32) -> (news: ChildNews)` | What became of child `pid` of the calling program (0: any of its children). |
 | `system()` | `System() -> (info: SystemInfo)` | What the system says about itself. |
 | `new_owner_ids()` | struct `OwnerIds` | a `OwnerIds` at its zero value |
+| `new_cpu_time()` | struct `CpuTime` | a `CpuTime` at its zero value |
 | `new_process_info()` | struct `ProcessInfo` | a `ProcessInfo` at its zero value |
 | `new_system_info()` | struct `SystemInfo` | a `SystemInfo` at its zero value |
 | `new_scheduling()` | struct `Scheduling` | a `Scheduling` at its zero value |

@@ -114,6 +114,18 @@ pub fn exec_from_a_thread() -> Result<(), String> {
     exec_as(execer, b"new")?;
     check!(task::linuxstate::tgid() == pid, "the pid changed");
     goes_on(pid, execer, "new", "543")?;
+    // The clock of the thread that the pid names is the one that runs.
+    let clock = |id: u64| {
+        let mut out = [0u64; 2];
+        (sys(228, &[id, out.as_mut_ptr() as u64]), out)
+    };
+    let named = u64::from(!(pid as u32) << 3 | 6);
+    check!(
+        clock(named) == clock(3) && clock(3) == (0, [0, 400_000_000]),
+        "the thread's clock: {:?}, {:?}",
+        clock(named),
+        clock(3)
+    );
     let hidden = || -> Result<(), String> {
         let listed = list("/proc").map_err(|e| format!("{e:#x}"))?;
         for tid in [execer, sibling] {

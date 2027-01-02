@@ -155,6 +155,7 @@ mod completion_suite;
 mod confd_suite;
 mod confine_suite;
 mod connect_suite;
+mod cputime_suite;
 mod credentials_suite;
 mod crypto_suite;
 mod deadline_suite;

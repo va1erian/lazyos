@@ -15,8 +15,10 @@
 //! limit the kernel would not enforce must not be reported as set.
 
 use crate::task;
+use crate::task::cputime::{self, Spent, Whose};
 use crate::user_ptr;
 
+use super::clocks::ticks;
 use super::errno::{err, EFAULT, EINVAL, EPERM, ESRCH};
 
 const RLIM_INFINITY: u64 = u64::MAX;
@@ -153,17 +155,19 @@ pub(super) fn sys_sysinfo(info: u64) -> u64 {
     }
 }
 
-/// The caller's CPU time in 100 Hz ticks (all of it counted as user time:
-/// the kernel does not split user and system time).
-fn own_ticks() -> u64 {
-    task::cpu_ticks(task::current())
+/// What the calling process has run for.
+fn own_time() -> Spent {
+    cputime::spent(Whose::Process(task::linuxstate::tgid())).unwrap_or_default()
 }
 
-/// `times(buf)`: the caller's CPU ticks (children's are not accumulated), and
-/// the tick counter as the elapsed real time.
+/// `times(buf)`: the CPU ticks of the process and of the children it has
+/// collected, in the program and in the kernel, and the tick counter as the
+/// elapsed real time.
 pub(super) fn sys_times(buf: u64) -> u64 {
     if buf != 0 {
-        let words = [own_ticks(), 0, 0, 0];
+        let [user, system] = ticks(own_time());
+        let [children_user, children_system] = ticks(cputime::of_children());
+        let words = [user, system, children_user, children_system];
         if user_ptr::try_copy_words(buf, &words).is_err() {
             return err(EFAULT);
         }
@@ -171,22 +175,33 @@ pub(super) fn sys_times(buf: u64) -> u64 {
     task::ticks()
 }
 
-/// `getrusage(who, usage)`: `RUSAGE_SELF`/`RUSAGE_THREAD` report the caller's
-/// CPU time as `ru_utime`; `RUSAGE_CHILDREN` reports zeros (no accumulation of
-/// reaped children yet). Every other field is zero.
+/// `struct rusage` is 144 bytes on x86_64.
+const RUSAGE_SIZE: usize = 144;
+
+/// Write a `struct rusage` at `usage`: the two times; every other field is zero.
+pub(super) fn write_rusage(usage: u64, spent: Spent) -> Result<(), user_ptr::Fault> {
+    let mut out = [0u8; RUSAGE_SIZE];
+    for (at, ns) in [(0, spent.user), (16, spent.system)] {
+        let micros = ns / 1_000;
+        out[at..at + 8].copy_from_slice(&(micros / 1_000_000).to_le_bytes());
+        out[at + 8..at + 16].copy_from_slice(&(micros % 1_000_000).to_le_bytes());
+    }
+    user_ptr::try_copy_to(usage, &out)
+}
+
+/// `getrusage(who, usage)`: the CPU time of the process, of the children it has
+/// collected or of the calling thread.
 pub(super) fn sys_getrusage(who: u64, usage: u64) -> u64 {
-    const RUSAGE_SELF: i64 = 0;
-    const RUSAGE_CHILDREN: i64 = -1;
-    const RUSAGE_THREAD: i64 = 1;
-    let ticks = match who as i64 {
-        RUSAGE_SELF | RUSAGE_THREAD => own_ticks(),
-        RUSAGE_CHILDREN => 0,
+    const RUSAGE_SELF: i32 = 0;
+    const RUSAGE_CHILDREN: i32 = -1;
+    const RUSAGE_THREAD: i32 = 1;
+    let spent = match who as i32 {
+        RUSAGE_SELF => own_time(),
+        RUSAGE_THREAD => cputime::spent(Whose::Thread(task::current())).unwrap_or_default(),
+        RUSAGE_CHILDREN => cputime::of_children(),
         _ => return err(EINVAL),
     };
-    let mut out = [0u8; 144];
-    out[0..8].copy_from_slice(&(ticks / 100).to_le_bytes());
-    out[8..16].copy_from_slice(&((ticks % 100) * 10_000).to_le_bytes());
-    match user_ptr::try_copy_to(usage, &out) {
+    match write_rusage(usage, spent) {
         Ok(()) => 0,
         Err(_) => err(EFAULT),
     }

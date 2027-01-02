@@ -126,6 +126,7 @@ pub fn reset() {
     // set, the next interrupt a test takes would switch to a slot that no
     // longer has a stack.
     super::preempt::clear();
+    super::cputime::harness::reset();
 }
 
 /// Mark `index` finished, as if it had called `exit`.
@@ -462,4 +463,5 @@ pub fn set_cpu_ticks(slot: usize, ticks: u64) {
     if let Some(task) = TASKS.lock()[slot].as_mut() {
         task.cpu_ticks = ticks;
     }
+    super::cputime::harness::set_ticks(slot, ticks);
 }

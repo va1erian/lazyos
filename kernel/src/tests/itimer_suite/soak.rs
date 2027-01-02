@@ -2,7 +2,7 @@
 //! ticks, and fork/exit churn that must not leak timers or signal state.
 
 use super::*;
-use crate::task::itimer::{self, Caller, Kind, Notify};
+use crate::task::itimer::{self, Caller, Clock, Kind, Notify, Start};
 use crate::task::signal::SIGALRM;
 
 /// A tiny deterministic generator so a failing round reproduces.
@@ -53,7 +53,7 @@ pub fn arm_disarm() -> Result<(), String> {
                         Notify::Process,
                         SIGALRM,
                         None,
-                        1,
+                        Clock::Monotonic,
                     )
                     .map_err(|e| format!("round {round}: create {e:?}"))?;
                     ids[which].push(id);
@@ -61,7 +61,11 @@ pub fn arm_disarm() -> Result<(), String> {
             }
             2 | 3 => {
                 if let Some(&id) = ids[which].get((rng.next() % 20) as usize) {
-                    let start = (rng.next() % 4 != 0).then(|| t + rng.next() % NS);
+                    let start = match rng.next() % 4 {
+                        0 => Start::Never,
+                        1 => Start::AtWall(i128::from(rng.next() % NS) - i128::from(NS / 2)),
+                        _ => Start::At(t + rng.next() % NS),
+                    };
                     itimer::settime(aspace, id, t, start, rng.next() % 1000 * 1_000_000)
                         .map_err(|e| format!("round {round}: settime {e:?}"))?;
                 }
@@ -74,6 +78,11 @@ pub fn arm_disarm() -> Result<(), String> {
                     itimer::delete(aspace, id)
                         .map_err(|e| format!("round {round}: delete {e:?}"))?;
                 }
+            }
+            _ if rng.next() % 4 == 0 => {
+                let back = rng.next() % 2 == 0;
+                let step = i128::from(rng.next() % NS);
+                itimer::clock_stepped(if back { -step } else { step });
             }
             _ => itimer::fire_due(t + rng.next() % (2 * NS)),
         }

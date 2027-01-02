@@ -145,7 +145,7 @@ pub(super) fn take_finished(
     // table's lock, so it cannot be a new task's.
     crate::arch::exec::reaped(slot);
     let dead = tasks[slot].take()?;
-    super::cpustat::retire(tasks, &dead);
+    super::cpustat::retire(tasks, slot, &dead);
     runq::sync(tasks, slot);
     let aspace = dead.aspace;
     let shared = tasks.iter().enumerate().any(|(other, task)| {
@@ -427,11 +427,12 @@ fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u
                 let shared = tasks.iter().enumerate().any(|(other, task)| {
                     other != index && task.as_ref().is_some_and(|task| task.aspace == aspace)
                 });
+                super::cputime::collect(&mut tasks, me, index);
                 // As `take_finished`: before the slot is free.
                 crate::arch::exec::reaped(index);
                 let dead = tasks[index].take();
                 if let Some(dead) = &dead {
-                    super::cpustat::retire(&mut tasks, dead);
+                    super::cpustat::retire(&mut tasks, index, dead);
                 }
                 runq::sync(&tasks, index);
                 found = Some((index, status, aspace, shared, dead));

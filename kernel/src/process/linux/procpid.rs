@@ -20,6 +20,7 @@ use crate::fs::vfs::{self, FileKind, Meta};
 use crate::ipc::kernel_services::process::{self, wire};
 use crate::latency::window::poll_point;
 use crate::task;
+use crate::task::cputime::Spent;
 
 /// Who an entry belongs to when the caller may not be told.
 const NOBODY: u32 = 65534;
@@ -131,14 +132,19 @@ fn escaped(name: &str) -> String {
 /// readers look for the last `)`.
 fn stat(info: &wire::ProcessInfo) -> String {
     let (letter, _) = state_words(info.state);
+    let [user, system] = ticks(&info.time);
+    let [children_user, children_system] = ticks(&info.children_time);
     let mut line = format!(
-        "{} ({}) {letter} {} {} {} 0 -1 0 0 0 0 0 {} 0 0 0 {} {} {} 0",
+        "{} ({}) {letter} {} {} {} 0 -1 0 0 0 0 0 {} {} {} {} {} {} {} 0",
         info.tid,
         escaped(&info.name),
         info.parent,
         info.group,
         info.session,
-        info.cpu_ticks,
+        user,
+        system,
+        children_user,
+        children_system,
         20 + info.nice,
         info.nice,
         info.threads,
@@ -149,6 +155,14 @@ fn stat(info: &wire::ProcessInfo) -> String {
     }
     line.push('\n');
     line
+}
+
+/// Whole hundredths of a second.
+fn ticks(time: &wire::CpuTime) -> [u64; 2] {
+    super::clocks::ticks(Spent {
+        user: time.user,
+        system: time.system,
+    })
 }
 
 /// A `status` row of ids: real, effective, saved and filesystem id, the last

@@ -42,6 +42,7 @@ used only where the line is a stable anchor.
 | FIFOs (one node, one pipe; what may open one) | [fifos.md](architecture/fifos.md) | `kernel/src/ipc/fifo.rs`, `kernel/src/fs/vfs/fifo.rs`, `kernel/src/process/linux/fifos.rs` | [Linux ABI plan](linux-abi-plan.md) |
 | Extended attributes (who may read and change which) | [xattrs.md](architecture/xattrs.md) | `kernel/src/fs/vfs/xattr.rs`, `kernel/src/process/linux/xattr.rs`, `libs/ext2fs/src/xattr.rs` | [Linux ABI plan](linux-abi-plan.md) |
 | Processes seen from outside (`/proc`, `os.lazy.process.v1`) | [procfs.md](architecture/procfs.md) | `kernel/src/ipc/kernel_services/process.rs`, `kernel/src/process/linux/procpid.rs` | [Linux ABI plan](linux-abi-plan.md) |
+| Processor time: who ran for how long, its clocks and timers | [cpu-time.md](architecture/cpu-time.md) | `kernel/src/task/cputime.rs`, `kernel/src/process/linux/clocks.rs` | [Linux ABI plan](linux-abi-plan.md) |
 | Real, effective and saved ids (a program that lowers itself) | [identity.md](architecture/identity.md) | `kernel/src/ipc/credentials/ids.rs`, `kernel/src/process/linux/creds.rs` | [Linux ABI plan](linux-abi-plan.md) |
 | Interfaces the kernel serves itself (`os.lazy.vfs.v1`) | [kernel-services.md](architecture/kernel-services.md) | `kernel/src/ipc/{kernel_services,channels/served}*`, `idl/vfs.midl` | |
 | POSIX shared memory (`/dev/shm`, `os.lazy.shm.v1`) | [shared-memory.md](architecture/shared-memory.md) | `kernel/src/fs/mounts.rs`, `kernel/src/ipc/kernel_services/shm.rs`, `idl/shm.midl` | [Linux ABI plan](linux-abi-plan.md) |

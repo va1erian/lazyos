@@ -54,6 +54,11 @@ gone, so an answer is about the process that has the number at that moment.
 - `effective: U32`
 - `saved: U32`
 
+## struct `CpuTime`
+
+- `user: U64`
+- `system: U64`
+
 ## struct `ProcessInfo`
 
 - `pid: U32`
@@ -68,6 +73,8 @@ gone, so an answer is about the process that has the number at that moment.
 - `name: String`
 - `user: Option<OwnerIds>`
 - `owner_group: Option<OwnerIds>`
+- `time: CpuTime`
+- `children_time: CpuTime`
 
 ## struct `SystemInfo`
 
@@ -91,6 +98,7 @@ gone, so an answer is about the process that has the number at that moment.
 - `user: U32`
 - `change: ChildChange`
 - `value: U32`
+- `time: CpuTime`
 
 ## enum `RunState`
 

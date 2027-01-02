@@ -109,6 +109,9 @@ fn decide(current_rsp: u64, tick: bool) -> u64 {
         // locked: queueing their signals takes it.
         itimer_tick(cur, tick_periods, from_user);
     }
+    if tick || crate::latency::window::has_uncharged() {
+        clocks_tick(cur);
+    }
     itimer::fire_due_now();
     let mut tasks = TASKS.lock();
     if let Some(task) = tasks[cur].as_mut() {
@@ -464,6 +467,20 @@ fn itimer_tick(cur: usize, periods: u64, from_user: bool) {
     }
 }
 
+/// A tick found `cur` current, or has since its last scheduler entry inside an
+/// interrupt window, which could not look: expire what is due on its processor
+/// time. It may have blocked meanwhile, and has run all the same.
+pub(super) fn clocks_tick(cur: usize) {
+    if itimer::clock_timers_armed() == 0 {
+        return;
+    }
+    let aspace = match TASKS.lock()[cur].as_ref() {
+        Some(task) if task.state != TaskState::Done => task.aspace,
+        _ => return,
+    };
+    itimer::charge_clocks(aspace, cur);
+}
+
 /// An interval or POSIX timer was armed or removed: re-evaluate the one-shot
 /// deadline timer so a deadline inside this tick period gets its interrupt.
 pub fn itimer_changed() {
@@ -476,4 +493,5 @@ pub fn itimer_changed() {
 #[cfg(lazyos_tests)]
 pub fn itimer_tick_for_test(periods: u64, user: bool) {
     itimer_tick(current(), periods, user);
+    clocks_tick(current());
 }

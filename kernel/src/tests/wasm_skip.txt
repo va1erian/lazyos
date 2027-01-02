@@ -439,6 +439,7 @@ task_signal_queued_keep_what_was_handed fork forks, which needs aliased mappings
 task_signal_queued_not_to_the_dying fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_queued_kernel_and_kill fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_queued_quiet_continue fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_stop_drops_continue fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_queued_leader_number fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_queued_across_exec fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_queued_service fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
@@ -496,6 +497,22 @@ itimer_exec_in_threaded_process trusted hands the syscall surface kernel buffers
 itimer_decide_fires_on_yield trusted hands the syscall surface kernel buffers, and needs fork too
 itimer_soak_interval_many_ticks trusted hands the syscall surface kernel buffers, and needs fork too
 itimer_soak_fork_exit_churn trusted hands the syscall surface kernel buffers, and needs fork too
+cputime_counts_runs_only fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+cputime_splits_off_the_kernel fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+cputime_threads_leave_it_behind fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+cputime_children_when_waited_for trusted hands the syscall surface kernel buffers, and needs fork too
+cputime_clock_ids trusted hands the syscall surface kernel buffers, and needs fork too
+cputime_clock_of_others trusted hands the syscall surface kernel buffers, and needs fork too
+cputime_over_messenger fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+cputime_timers_on_it trusted hands the syscall surface kernel buffers, and needs fork too
+cputime_timers_of_a_thread trusted hands the syscall surface kernel buffers, and needs fork too
+cputime_timers_follow_the_wall trusted hands the syscall surface kernel buffers, and needs fork too
+cputime_timers_faster_than_looked_at trusted hands the syscall surface kernel buffers, and needs fork too
+cputime_timers_between_looks trusted hands the syscall surface kernel buffers, and needs fork too
+cputime_timers_sigcont trusted hands the syscall surface kernel buffers, and needs fork too
+cputime_soak_switches fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+cputime_soak_generations fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+cputime_soak_timers trusted hands the syscall surface kernel buffers, and needs fork too
 ipc_channel_reply_refuses_non_receivers fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_receiver_death_ends_its_calls fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 ipc_channel_receiver_without_a_handle_replies fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)

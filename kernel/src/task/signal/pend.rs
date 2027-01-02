@@ -6,6 +6,7 @@
 //! waits as often as it was sent, oldest first: the further ones are kept in
 //! the process's list ([`Signals::further`]), at most [`QUEUED_MAX`] of them.
 
+use super::stop::STOPS;
 use super::*;
 
 /// The first real-time signal (the kernel's `SIGRTMIN`; a C library keeps the
@@ -38,6 +39,7 @@ pub(super) fn put(
     may_grow: bool,
 ) -> bool {
     let to = thread.as_ref().map(|thread| thread.generation);
+    state.stop_sent |= bit(sig) & STOPS != 0;
     let (pending, infos) = match thread {
         Some(thread) => (&mut thread.pending, &mut thread.infos),
         None => (&mut state.pending, &mut state.infos),
@@ -138,6 +140,7 @@ pub fn exec_pending(slot: usize, old: AddressSpace, new: AddressSpace, alone: bo
         }
         from.pending &= !kept;
         to.pending |= kept;
+        to.stop_sent |= from.stop_sent;
     });
 }
 

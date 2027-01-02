@@ -158,6 +158,29 @@ pub fn quiet_continue() -> Result<(), String> {
     })
 }
 
+/// A stop takes back a `SIGCONT` that waits, for the process or for one thread, so
+/// the one sent after it arrives with its own value, and once.
+pub fn stop_drops_continue() -> Result<(), String> {
+    holding(|me| {
+        let thread = sleeper()?;
+        signal::set_blocked(thread, u64::MAX);
+        for stop in [20, 21, 22] {
+            queue_to(me, SIGCONT, 1)?;
+            signal::send_tid(me, thread, SIGCONT, SigInfo::queued(1))
+                .map_err(|error| format!("{error:?}"))?;
+            queue_to(me, stop, 0)?;
+            let left = [signal::pending(me), signal::pending(thread)];
+            check!(left == [bit(stop); 2], "after {stop}: {left:#x?}");
+            queue_to(me, SIGCONT, 2)?;
+            let left = [signal::pending(me), signal::pending(thread)];
+            check!(left == [bit(SIGCONT); 2], "{stop} waits: {left:#x?}");
+            check!(now(u64::MAX) == Some((SIGCONT, 2)), "{stop}: the old one");
+            check!(now(u64::MAX).is_none(), "{stop}: one more");
+        }
+        Ok(())
+    })
+}
+
 /// A process goes by its leader's number, also where a thread has a lower one.
 pub fn leader_number() -> Result<(), String> {
     holding(|me| {

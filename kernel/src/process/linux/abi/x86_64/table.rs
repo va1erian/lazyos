@@ -158,7 +158,7 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         226 => timers::sys_timer_delete(a1),         // timer_delete(id)
         227 => time::sys_clock_settime(a1, a2),
         228 => time::sys_clock_gettime(a1, a2),
-        229 => time::sys_clock_getres(a2),
+        229 => time::sys_clock_getres(a1, a2),
         230 => time::sys_clock_nanosleep(a1, a2, a3, a4), // clock_nanosleep(clockid, flags, req, rem)
         231 => procctl::sys_exit_group(a1),
         232 => epoll::sys_epoll_wait(a1, a2, a3, a4), // epoll_wait(epfd, events, maxevents, timeout)

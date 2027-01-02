@@ -39,5 +39,10 @@ pub fn at_syscall_exit() {
     // timer's handler (`arch::event_timer::handler`) respects too.
     if !crate::arch::timer::tick_held() {
         super::expire_due();
+        // The window's ticks are the running task's, and it may go on for long
+        // without an entry to the scheduler, which would look.
+        if window::has_uncharged() {
+            super::schedule::clocks_tick(super::current());
+        }
     }
 }

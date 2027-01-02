@@ -34,15 +34,15 @@ are doing. Native programs ask the kernel through Messenger; Linux programs read
 can be read as links (and `exe` executed), not opened, and are not listed.
 Nothing under `/proc` can be written.
 
-CPU time is that of every thread the process had, so it never falls. After an
+CPU time ([cpu-time.md](cpu-time.md)) is that of every thread the process had, so it
+never falls. After an
 `execve` from a thread other than the first, the process is described by that
 thread, as it is the one that goes on under the pid. A thread is found under its
 process's `task/` only: Linux also answers for `/proc/<tid>`, unlisted.
 
 Values the kernel does not keep are not invented. In `stat`, whose fields go by
 position, they are 0: the terminal, the faults, the start time, every memory
-size. `status` has no row for them. CPU time is not split into user and system
-time; all of it is in `utime`. Memory sizes are in `sysinfo` op 5, which the
+size. `status` has no row for them. Memory sizes are in `sysinfo` op 5, which the
 system monitor reads.
 
 `/proc/cmdline` is an empty line, because the boot loader passes nothing. What
@@ -53,7 +53,7 @@ module can be loaded.
 
 1. **Anybody sees that a process is there**, its parent, group, session, state,
    threads, nice value and CPU time. Native syscalls 13 and 14 tell every task
-   most of that, for `top`. New to other users are the nice value and which
+   most of that, for `top`. To another user the time is told in whole ticks only. New to other users are the nice value and which
    tasks are threads of which process; neither says what a program works on, so
    both are open.
 2. **Ids, and the name a program gave itself, go to its own user.** "Own user" is
