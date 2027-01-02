@@ -58,10 +58,11 @@ impl RamFs {
         new_held.saturating_sub(inner.nodes[&ino].data.len())
     }
 
-    /// The bytes every file's length adds up to, and `owner`'s files'.
+    /// The bytes every file's length and attributes add up to, and `owner`'s
+    /// files'.
     pub(super) fn lengths(inner: &Inner, owner: u32) -> (usize, usize) {
         inner.nodes.values().fold((0, 0), |(all, owned), node| {
-            let len = node.data.len();
+            let len = node.data.len() + node.attribute_bytes();
             let mine = if node.owner() == owner { len } else { 0 };
             (all + len, owned + mine)
         })

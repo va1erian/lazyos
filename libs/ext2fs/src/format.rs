@@ -193,6 +193,7 @@ impl Formatter<'_> {
         put32(&mut sb, SB_FIRST_INO, DEFAULT_FIRST_INO);
         put16(&mut sb, SB_INODE_SIZE, INODE_CORE_SIZE as u16);
         put16(&mut sb, SB_BLOCK_GROUP_NR, group as u16);
+        put32(&mut sb, SB_FEATURE_COMPAT, FEATURE_COMPAT_EXT_ATTR);
         put32(&mut sb, SB_FEATURE_INCOMPAT, FEATURE_INCOMPAT_FILETYPE);
         put32(
             &mut sb,

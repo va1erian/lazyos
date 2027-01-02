@@ -40,6 +40,7 @@
 mod abi_attr;
 mod abi_link;
 mod abi_rename;
+mod abi_xattr;
 pub mod boot_image;
 pub mod bootcfg;
 mod coherence;
@@ -76,6 +77,7 @@ pub use abi_link::{
 };
 pub use abi_rename::abi_rename;
 pub(crate) use abi_rename::abi_rename_raw;
+pub use abi_xattr::{abi_get_xattr, abi_list_xattrs, abi_remove_xattr, abi_set_xattr};
 use coherence::{abi_changed, native_changed, Change};
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // probed by the suite
 pub(crate) use mounts::{mount_data_volume, select_root};

@@ -279,6 +279,7 @@ impl From<ext2fs::Ext2Error> for FsError {
             E::NoSpace => FsError::NoSpace,
             E::NameTooLong => FsError::NameTooLong,
             E::TooManyLinks => FsError::TooManyLinks,
+            E::NoAttribute => FsError::NoAttribute,
             E::NotSupported => FsError::NotSupported,
         }
     }

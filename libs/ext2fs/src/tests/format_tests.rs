@@ -57,7 +57,7 @@ fn superblock_matches_what_mke2fs_writes() {
     assert_eq!(le32(0x4C), 1, "revision 1");
     assert_eq!(le32(0x54), 11, "first inode");
     assert_eq!(u16::from_le_bytes([sb[0x58], sb[0x59]]), 128, "inode size");
-    assert_eq!(le32(0x5C), 0, "no compat features");
+    assert_eq!(le32(0x5C), 0x8, "EXT_ATTR");
     assert_eq!(le32(0x60), 0x2, "FILETYPE");
     assert_eq!(le32(0x64), 0x3, "SPARSE_SUPER | LARGE_FILE");
     assert_eq!(le32(0x18), 2, "4 KiB blocks");

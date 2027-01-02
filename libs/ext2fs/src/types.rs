@@ -61,6 +61,19 @@ pub struct AttrChange {
     pub ctime: Option<i64>,
 }
 
+/// What [`Ext2::set_xattr`](crate::Ext2::set_xattr) does about an attribute
+/// that is already there, or is not.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum XattrMode {
+    /// Write it either way.
+    #[default]
+    Any,
+    /// Only make a new one ([`Ext2Error::Exists`](crate::Ext2Error::Exists)).
+    Create,
+    /// Only change one ([`Ext2Error::NoAttribute`](crate::Ext2Error::NoAttribute)).
+    Replace,
+}
+
 /// Metadata for one node.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct InodeMeta {

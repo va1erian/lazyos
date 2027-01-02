@@ -4,6 +4,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use super::xattr::Attribute;
 use crate::fs::vfs::{
     self, FileKind, Id, Meta, SetAttr, Times, S_IFDIR, S_IFIFO, S_IFLNK, S_IFREG,
 };
@@ -34,6 +35,8 @@ pub(super) struct Node {
     times: Times,
     pub(super) data: Vec<u8>,
     pub(super) children: Vec<Entry>,
+    /// Extended attributes (`xattr.rs`), in the order they were made.
+    pub(super) attributes: Vec<Attribute>,
 }
 
 impl Node {
@@ -51,7 +54,19 @@ impl Node {
             times: Times::all(vfs::now()),
             data: Vec::new(),
             children: Vec::new(),
+            attributes: Vec::new(),
         }
+    }
+
+    /// The bytes its extended attributes are charged as.
+    pub(super) fn attribute_bytes(&self) -> usize {
+        self.attributes.iter().map(Attribute::cost).sum()
+    }
+
+    /// All the bytes the node is charged for: what its contents hold, slack
+    /// included, and its attributes.
+    pub(super) fn held(&self) -> usize {
+        self.data.capacity() + self.attribute_bytes()
     }
 
     /// The owning uid, which pays for the node and its bytes (`space.rs`).

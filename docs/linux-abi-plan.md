@@ -340,6 +340,10 @@ the services follow; see [architecture/symlinks.md](architecture/symlinks.md).
 FIFOs (`mkfifo`) work on the same two filesystems; `mknod` of a device is
 `EPERM` for everybody, root included, because devices are reached through the
 services that own them: [architecture/fifos.md](architecture/fifos.md).
+Extended attributes (`setxattr` and its eleven siblings) are kept on them as
+well, with Linux's rules; access lists (`system.posix_acl_access`) are refused
+because nothing would enforce them:
+[architecture/xattrs.md](architecture/xattrs.md).
 
 Real, effective and saved ids work as on Linux for a program that has the
 capability to change them, except that `execve` keeps only the effective one; see

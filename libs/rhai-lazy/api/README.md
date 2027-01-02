@@ -1066,10 +1066,15 @@ Files by path, for what the native file calls do not cover
 | `write_fifo(fd, data)` | `WriteFifo(fd: U32, data: Bytes) -> ()` | Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO in |
 | `close_fifo(fd)` | `CloseFifo(fd: U32) -> ()` | Close a FIFO in the caller's descriptor table, however it was opened. |
 | `copy_range(source, source_at, target, target_at, length)` | `CopyRange(source: String, source_at: U64, target: String, target_at: U64, length: U64) -> (copied: U64)` | Copy `length` bytes at `source_at` of the file `source` to `target_at` of |
+| `get_attribute(path, name, follow, offset)` | `GetAttribute(path: String, name: String, follow: Bool, offset: U32) -> (value: Bytes, length: U32)` | The value of the extended attribute `name` of `path` |
+| `list_attributes(path, follow, after)` | `ListAttributes(path: String, follow: Bool, after: String) -> (names: Array<String>)` | The first names after `after`, in byte order, of the extended |
+| `set_attribute(path, name, value, mode, follow)` | `SetAttribute(path: String, name: String, value: Bytes, mode: AttributeMode, follow: Bool) -> ()` | Give `path` the extended attribute `name` with `value` (64 KiB at most, |
+| `remove_attribute(path, name, follow)` | `RemoveAttribute(path: String, name: String, follow: Bool) -> ()` | Take the extended attribute `name` from `path`. The rules are |
 | `new_node_info()` | struct `NodeInfo` | a `NodeInfo` at its zero value |
 
 - `NODE_KIND` = the `NodeKind` variants; `NODE_KIND_FILE`, `NODE_KIND_DIRECTORY`, `NODE_KIND_SYMLINK`, `NODE_KIND_FIFO`
 - `FIFO_ACCESS` = the `FifoAccess` variants; `FIFO_ACCESS_READ`, `FIFO_ACCESS_WRITE`, `FIFO_ACCESS_BOTH`
+- `ATTRIBUTE_MODE` = the `AttributeMode` variants; `ATTRIBUTE_MODE_ANY`, `ATTRIBUTE_MODE_CREATE`, `ATTRIBUTE_MODE_REPLACE`
 
 ## `sys::webd_view`
 

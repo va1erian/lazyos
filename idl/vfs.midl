@@ -27,6 +27,11 @@ interface os.lazy.vfs.v1 {
     /// Which ends of a FIFO an open asks for.
     enum FifoAccess { Read, Write, Both }
 
+    /// What `SetAttribute` does about an attribute that is there, or is not:
+    /// write it either way, make a new one only (`EEXIST`), or change one that
+    /// is there only (`ENODATA`).
+    enum AttributeMode { Any, Create, Replace }
+
     /// What a name refers to.
     struct NodeInfo {
         // A `NodeKind` ordinal.
@@ -113,4 +118,34 @@ interface os.lazy.vfs.v1 {
     /// FAT volume), `EOVERFLOW` and `EFBIG` for one that
     /// goes past the largest offset.
     method CopyRange(source: String = 1, source_at: U64 = 2, target: String = 3, target_at: U64 = 4, length: U64 = 5) -> (copied: U64 = 1) deadline=30s;
+
+    /// The value of the extended attribute `name` of `path`
+    /// (`docs/architecture/xattrs.md`), of a link in the last place itself
+    /// unless `follow` is set. `ENODATA` when it has none of that name or the
+    /// caller may not know; `ENOTSUP` for a name that does not begin with
+    /// `user.`, `trusted.` or `security.`, and on a filesystem without
+    /// attributes. A `user.` one needs read permission to the file. `length` is
+    /// the whole value's; `value` is its bytes from `offset`, 16 KiB at most.
+    /// A longer one (ext2 holds none) is read in parts, and somebody may change
+    /// it between two of them.
+    method GetAttribute(path: String = 1, name: String = 2, follow: Bool = 3, offset: U32 = 4) -> (value: Bytes = 1, length: U32 = 2) deadline=30s retry=safe;
+
+    /// The first names after `after`, in byte order, of the extended
+    /// attributes of `path`; an empty `after` starts from the first of all. One
+    /// answer holds 16 KiB of names, so ask again with the last one it has until
+    /// an answer is empty. Those of `trusted.` are left out for everybody but
+    /// root.
+    method ListAttributes(path: String = 1, follow: Bool = 2, after: String = 3) -> (names: Array<String> = 1) deadline=30s retry=safe;
+
+    /// Give `path` the extended attribute `name` with `value` (64 KiB at most,
+    /// `E2BIG` above that), as the `AttributeMode` says. `EPERM` for a `user.`
+    /// one of anything but a file or a directory, which also needs write
+    /// permission, and for any other one from everybody but root. `ENOSPC` when
+    /// the attributes of a file would outgrow what its filesystem keeps: on
+    /// ext2, a block for all of them together.
+    method SetAttribute(path: String = 1, name: String = 2, value: Bytes = 3, mode: AttributeMode = 4, follow: Bool = 5) -> () deadline=30s;
+
+    /// Take the extended attribute `name` from `path`. The rules are
+    /// `SetAttribute`'s; `ENODATA` when it has none of that name.
+    method RemoveAttribute(path: String = 1, name: String = 2, follow: Bool = 3) -> () deadline=30s;
 }

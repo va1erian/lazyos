@@ -12,7 +12,7 @@ use crate::process::linux::{
     attr, creds, dents, enosys, epoll, extra, fd, fifos, filecopy, filerw, filesys, futex, inotify,
     io, iov, libpath, links, locks, mem, memfd, memlock, misc, mmapvfs, mqueue, mremap, msgio,
     pathops, pipes, procattr, procctl, resources, robust, schedattr, schedcalls, select, sendfile,
-    sig, siginfo, socket, stat, statx, time, timers, wait,
+    sig, siginfo, socket, stat, statx, time, timers, wait, xattr,
 };
 use crate::task;
 
@@ -127,7 +127,19 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         138 => filesys::sys_fstatfs(a1, a2), // fstatfs(fd, buf)
         162 => filesys::sys_sync(),
         158 => super::machine::sys_arch_prctl(a1, a2),
-        200 => sig::sys_tkill(a1, a2), // tkill(tid, sig)
+        188 => xattr::sys_setxattr(xattr::Node::Path(a1), a2, a3, a4, a5), // setxattr
+        189 => xattr::sys_setxattr(xattr::Node::Link(a1), a2, a3, a4, a5), // lsetxattr
+        190 => xattr::sys_setxattr(xattr::Node::Fd(a1), a2, a3, a4, a5),   // fsetxattr
+        191 => xattr::sys_getxattr(xattr::Node::Path(a1), a2, a3, a4),     // getxattr
+        192 => xattr::sys_getxattr(xattr::Node::Link(a1), a2, a3, a4),     // lgetxattr
+        193 => xattr::sys_getxattr(xattr::Node::Fd(a1), a2, a3, a4),       // fgetxattr
+        194 => xattr::sys_listxattr(xattr::Node::Path(a1), a2, a3),        // listxattr
+        195 => xattr::sys_listxattr(xattr::Node::Link(a1), a2, a3),        // llistxattr
+        196 => xattr::sys_listxattr(xattr::Node::Fd(a1), a2, a3),          // flistxattr
+        197 => xattr::sys_removexattr(xattr::Node::Path(a1), a2),          // removexattr
+        198 => xattr::sys_removexattr(xattr::Node::Link(a1), a2),          // lremovexattr
+        199 => xattr::sys_removexattr(xattr::Node::Fd(a1), a2),            // fremovexattr
+        200 => sig::sys_tkill(a1, a2),                                     // tkill(tid, sig)
         FUTEX => futex::sys_futex(futex::Args {
             uaddr: a1,
             op: a2,

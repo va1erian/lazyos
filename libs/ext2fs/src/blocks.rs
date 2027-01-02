@@ -43,6 +43,10 @@ impl Ext2 {
             }
             other => other,
         }?;
+        if let Err(error) = self.clear_inode_tail(ino) {
+            let _ = self.free_inode(ino, is_dir);
+            return Err(error);
+        }
         // Not a directory: it takes no second name, and `mkdir`'s barrier
         // writes its inode before there is a name for it.
         if let (false, Some(cache)) = (is_dir, &self.cache) {
@@ -202,23 +206,11 @@ impl Ext2 {
 
     /// Read the 128-byte core of an inode; larger inode tails are left alone.
     pub(super) fn read_inode(&self, ino: u32) -> Result<[u8; INODE_CORE_SIZE], Ext2Error> {
-        if ino == 0 || ino > self.inodes_count {
-            return Err(Ext2Error::Invalid);
-        }
-        let index = ino - 1;
-        let group = index / self.inodes_per_group;
-        let local = index % self.inodes_per_group;
-        let desc = self.read_group(group)?;
-        let block = desc.inode_table as u64 + u64::from(local / self.inodes_per_block);
-        let slot = (local % self.inodes_per_block) as usize;
+        let (block, offset) = self.inode_slot(ino)?;
         let size = self.block_size as usize;
         let mut buf = [0u8; MAX_BLOCK_SIZE];
         self.read_block(block, &mut buf[..size])?;
-        let offset = slot * usize::from(self.inode_size);
         let end = offset + INODE_CORE_SIZE;
-        if end > size {
-            return Err(Ext2Error::Invalid);
-        }
         let mut core = [0u8; INODE_CORE_SIZE];
         core.copy_from_slice(&buf[offset..end]);
         Ok(core)
@@ -230,29 +222,64 @@ impl Ext2 {
         ino: u32,
         inode: &[u8; INODE_CORE_SIZE],
     ) -> Result<(), Ext2Error> {
-        if ino == 0 || ino > self.inodes_count {
-            return Err(Ext2Error::Invalid);
-        }
-        let index = ino - 1;
-        let group = index / self.inodes_per_group;
-        let local = index % self.inodes_per_group;
-        let desc = self.read_group(group)?;
-        let block = desc.inode_table as u64 + u64::from(local / self.inodes_per_block);
-        let slot = (local % self.inodes_per_block) as usize;
+        let (block, offset) = self.inode_slot(ino)?;
         let size = self.block_size as usize;
         let mut buf = [0u8; MAX_BLOCK_SIZE];
         self.read_block(block, &mut buf[..size])?;
-        let offset = slot * usize::from(self.inode_size);
         let end = offset + INODE_CORE_SIZE;
-        if end > size {
-            return Err(Ext2Error::Invalid);
-        }
         buf[offset..end].copy_from_slice(inode);
         self.write_block(block, &buf[..size])?;
         if let Some(cache) = &self.cache {
             cache.lock().touch_inode(ino);
         }
         Ok(())
+    }
+
+    /// The inode-table block of inode `ino` and where in it the inode starts.
+    fn inode_slot(&self, ino: u32) -> Result<(u64, usize), Ext2Error> {
+        if ino == 0 || ino > self.inodes_count {
+            return Err(Ext2Error::Invalid);
+        }
+        let index = ino - 1;
+        let local = index % self.inodes_per_group;
+        let desc = self.read_group(index / self.inodes_per_group)?;
+        let block = u64::from(desc.inode_table) + u64::from(local / self.inodes_per_block);
+        let offset = (local % self.inodes_per_block) as usize * usize::from(self.inode_size);
+        if offset + usize::from(self.inode_size) > self.block_size as usize {
+            return Err(Ext2Error::Invalid);
+        }
+        Ok((block, offset))
+    }
+
+    /// What inode `ino` has past its first 128 bytes, read into `buf`: nothing
+    /// on a volume of 128-byte inodes, which the ones made here are.
+    pub(super) fn inode_tail<'a>(
+        &self,
+        ino: u32,
+        buf: &'a mut [u8; MAX_BLOCK_SIZE],
+    ) -> Result<&'a [u8], Ext2Error> {
+        if usize::from(self.inode_size) <= INODE_CORE_SIZE {
+            return Ok(&[]);
+        }
+        let (block, offset) = self.inode_slot(ino)?;
+        self.read_block(block, &mut buf[..self.block_size as usize])?;
+        Ok(&buf[offset + INODE_CORE_SIZE..offset + usize::from(self.inode_size)])
+    }
+
+    /// Clear that part of a new inode: the last owner's attributes may be in
+    /// it (`xattr.rs`).
+    fn clear_inode_tail(&self, ino: u32) -> Result<(), Ext2Error> {
+        let mut buf = [0u8; MAX_BLOCK_SIZE];
+        if self
+            .inode_tail(ino, &mut buf)?
+            .iter()
+            .all(|&byte| byte == 0)
+        {
+            return Ok(());
+        }
+        let (block, offset) = self.inode_slot(ino)?;
+        buf[offset + INODE_CORE_SIZE..offset + usize::from(self.inode_size)].fill(0);
+        self.write_block(block, &buf[..self.block_size as usize])
     }
 
     /// Whether bit `index` of a bitmap is set.

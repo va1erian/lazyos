@@ -15,6 +15,8 @@
 //! * the group free counters, directory counts and the superblock totals match
 //!   the bitmaps.
 
+mod xattr;
+
 use std::collections::BTreeMap;
 use std::format;
 use std::string::{String, ToString};
@@ -248,7 +250,12 @@ impl<'a> Checker<'a> {
     /// terminator.
     fn check_symlink(&mut self, ino: u32, inode: &'a [u8]) {
         let len = le32(inode, 4) as usize;
-        let target = if le32(inode, 0x1C) == 0 {
+        let attributes = match le32(inode, 0x68) {
+            0 => 0,
+            _ => self.bs as u32 / 512,
+        };
+        let target = if le32(inode, 0x1C) == attributes {
+            self.claim_attributes(ino, inode, &mut 0);
             &inode[0x28..0x28 + 60]
         } else {
             match self.claim_blocks(ino, inode)[..] {
@@ -295,6 +302,7 @@ impl<'a> Checker<'a> {
     fn claim_blocks(&mut self, ino: u32, inode: &'a [u8]) -> Vec<u32> {
         let mut data = Vec::new();
         let mut owned = 0u32;
+        self.claim_attributes(ino, inode, &mut owned);
         for slot in 0..15usize {
             let root = le32(inode, 0x28 + slot * 4);
             if root != 0 {

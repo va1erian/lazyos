@@ -36,6 +36,10 @@ filesystem waits for a disk.
 | WriteFifo | 351853666 | sync | `(fd: U32, data: Bytes) -> ()` |
 | CloseFifo | 306294713 | sync | `(fd: U32) -> ()` |
 | CopyRange | 660551401 | sync | `(source: String, source_at: U64, target: String, target_at: U64, length: U64) -> (copied: U64)` |
+| GetAttribute | 1900852173 | sync | `(path: String, name: String, follow: Bool, offset: U32) -> (value: Bytes, length: U32)` |
+| ListAttributes | 655106488 | sync | `(path: String, follow: Bool, after: String) -> (names: Array<String>)` |
+| SetAttribute | 327499049 | sync | `(path: String, name: String, value: Bytes, mode: AttributeMode, follow: Bool) -> ()` |
+| RemoveAttribute | 263411143 | sync | `(path: String, name: String, follow: Bool) -> ()` |
 
 ## Service
 
@@ -56,6 +60,10 @@ filesystem waits for a disk.
 | WriteFifo | this interface | - | 30000 ms | never |
 | CloseFifo | this interface | - | 30000 ms | never |
 | CopyRange | this interface | - | 30000 ms | never |
+| GetAttribute | this interface | - | 30000 ms | safe |
+| ListAttributes | this interface | - | 30000 ms | safe |
+| SetAttribute | this interface | - | 30000 ms | never |
+| RemoveAttribute | this interface | - | 30000 ms | never |
 
 ## struct `NodeInfo`
 
@@ -75,3 +83,7 @@ filesystem waits for a disk.
 ## enum `FifoAccess`
 
 - Read, Write, Both
+
+## enum `AttributeMode`
+
+- Any, Create, Replace

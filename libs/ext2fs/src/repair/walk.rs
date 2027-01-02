@@ -121,13 +121,9 @@ impl Ext2 {
         inode: &[u8; INODE_CORE_SIZE],
         is_dir: bool,
     ) -> Result<Vec<u32>, RepairError> {
-        if le32(inode, INO_FILE_ACL) != 0 {
-            return Err(refuse(format!(
-                "inode {ino} has an extended attribute block"
-            )));
-        }
         let mut data = Vec::new();
         let mut owned = 0u32;
+        self.claim_attributes(scan, ino, inode, &mut owned)?;
         for slot in 0..BLOCK_SLOTS {
             let root = self.direct_ptr(inode, slot);
             if root == 0 {
@@ -169,6 +165,35 @@ impl Ext2 {
             scan.sizes.push((ino, size));
         }
         Ok(data.into_iter().map(|(_, block)| block).collect())
+    }
+
+    /// Claim the block of `inode`'s extended attributes. One that several
+    /// inodes share (never made here) is claimed twice, which is refused.
+    fn claim_attributes(
+        &self,
+        scan: &mut Scan,
+        ino: u32,
+        inode: &[u8; INODE_CORE_SIZE],
+        owned: &mut u32,
+    ) -> Result<(), RepairError> {
+        let block = le32(inode, INO_FILE_ACL);
+        if block == 0 {
+            return Ok(());
+        }
+        let mut walk = Claim {
+            scan,
+            ino,
+            owned,
+            data: &mut Vec::new(),
+            collect: false,
+        };
+        self.claim_tree(&mut walk, block, 0, 0)?;
+        if self.attribute_sharers(block).is_none() {
+            return Err(refuse(format!(
+                "block {block} does not hold the extended attributes of inode {ino}"
+            )));
+        }
+        Ok(())
     }
 
     /// Claim `block` and, below it, `depth` levels of pointer tables. `index`

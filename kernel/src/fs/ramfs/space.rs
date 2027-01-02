@@ -267,6 +267,35 @@ impl RamFs {
         Ok(())
     }
 
+    /// Charge node `ino` for `more` bytes of extended attributes. A cap that
+    /// refuses them first takes back files' slack, as for a growing file.
+    pub(super) fn charge_attribute(
+        inner: &mut Inner,
+        ino: u64,
+        more: usize,
+    ) -> Result<(), FsError> {
+        let node = &inner.nodes[&ino];
+        let (owner, grown) = (node.owner(), node.data.capacity() + more);
+        let fits = |inner: &mut Inner| match inner.bytes.checked_add(more) {
+            Some(next) if next <= inner.max_bytes => inner.owners.admit(owner, more, 0),
+            _ => Err(FsError::NoSpace),
+        };
+        if fits(inner).is_err() {
+            Self::make_room(inner, ino, grown);
+            fits(inner)?;
+        }
+        inner.bytes += more;
+        inner.owners.add(owner, more, 0);
+        Ok(())
+    }
+
+    /// Give back `less` bytes of what [`RamFs::charge_attribute`] took.
+    pub(super) fn release_attribute(inner: &mut Inner, ino: u64, less: usize) {
+        let owner = inner.nodes[&ino].owner();
+        inner.bytes -= less;
+        inner.owners.sub(owner, less, 0);
+    }
+
     /// Whether one more node owned by `owner` fits under both caps.
     pub(super) fn check_node_room(inner: &mut Inner, owner: u32) -> Result<(), FsError> {
         if inner.live >= inner.max_nodes {
@@ -324,11 +353,10 @@ impl RamFs {
 
     /// Account for a node that left the tree.
     pub(super) fn forget_node(inner: &mut Inner, removed: &Node) {
-        inner.bytes -= removed.data.capacity();
+        let held = removed.held();
+        inner.bytes -= held;
         inner.live -= 1;
-        inner
-            .owners
-            .sub(removed.owner(), removed.data.capacity(), 1);
+        inner.owners.sub(removed.owner(), held, 1);
     }
 
     /// Move node `ino`'s charge to `new_owner` ahead of a `chown`. The
@@ -338,7 +366,7 @@ impl RamFs {
     pub(super) fn move_charge(inner: &mut Inner, ino: u64, new_owner: u32) -> Result<(), FsError> {
         let (old_owner, bytes) = {
             let node = &inner.nodes[&ino];
-            (node.owner(), node.data.capacity())
+            (node.owner(), node.held())
         };
         if old_owner == new_owner {
             return Ok(());
