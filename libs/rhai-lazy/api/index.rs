@@ -265,6 +265,12 @@ pub static MODULES: &[ApiModule] = &[
         topics: &[ApiTopic { helper: "stats_memory", pattern: "system/stats/memory" }, ApiTopic { helper: "stats_tasks", pattern: "system/stats/tasks" }],
     },
     ApiModule {
+        alias: "sysvipc",
+        interface: "os.lazy.sysvipc.v1",
+        source: include_str!("sysvipc.rhai"),
+        topics: &[],
+    },
+    ApiModule {
         alias: "timed",
         interface: "os.lazy.timed.v1",
         source: include_str!("timed.rhai"),

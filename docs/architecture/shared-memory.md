@@ -75,6 +75,7 @@ a directory that only leads to a mount counts as one that anybody may search
 (`Vfs::leads_to_mount`). It cannot be listed or changed there; the Linux layer
 makes up what a listing of `/dev` shows.
 
-## Not there
+## Its older relative
 
-System V shared memory (`shmget`) does not exist.
+System V shared memory (`shmget`) has numbers instead of names, and is described
+in [sysv-ipc.md](sysv-ipc.md).

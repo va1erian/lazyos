@@ -11,8 +11,10 @@ symbolic links and what goes with them, [FIFOs](fifos.md), and
 `os.lazy.shm.v1` (shared memory objects by name,
 [shared-memory.md](shared-memory.md)), `os.lazy.signal.v1` (signals,
 [wait-signals.md](wait-signals.md)), `os.lazy.mqueue.v1` (message queues by
-name, [message-queues.md](message-queues.md)) and `os.lazy.fswatch.v1` (being told
-of changes to files, [file-watches.md](file-watches.md)).
+name, [message-queues.md](message-queues.md)), `os.lazy.sysvipc.v1` (System V
+memory, queues and semaphores by number, [sysv-ipc.md](sysv-ipc.md)) and
+`os.lazy.fswatch.v1` (being told of changes to files,
+[file-watches.md](file-watches.md)).
 
 **Key files**
 
@@ -27,6 +29,7 @@ of changes to files, [file-watches.md](file-watches.md)).
 | `kernel/src/ipc/kernel_services/memory.rs`, `idl/memory.midl` | The methods: one `mem::locking` call each |
 | `kernel/src/ipc/kernel_services/shm.rs`, `idl/shm.midl` | The same for the files of `/dev/shm` |
 | `kernel/src/ipc/kernel_services/mqueue.rs`, `idl/mqueue.midl` | POSIX message queues: one `ipc::mqueue` call each |
+| `kernel/src/ipc/kernel_services/sysvipc.rs`, `idl/sysvipc.midl` | System V IPC: one `ipc::sysv` call each |
 | `kernel/src/ipc/kernel_services/signal.rs`, `idl/signal.midl` | Sending, holding back and taking signals: one `task::signal` call each |
 | `kernel/src/ipc/kernel_services/vfs/copy.rs` | `CopyRange`: one `fs::copy` call |
 | `kernel/src/ipc/kernel_services/fswatch.rs`, `idl/fswatch.midl` | File watches: a descriptor in the caller's own table, and one `fs::watch` call each |

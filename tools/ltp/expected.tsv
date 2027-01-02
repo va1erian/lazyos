@@ -828,7 +828,7 @@ posix/sched_setparam/sched_setparam_25-1	BROK	An error occurs when calling sched
 posix/sched_setparam/sched_setparam_26-1	BROK	An error occurs when calling sched_getparam(): Function not implemented
 posix/sched_setparam/sched_setparam_27-1	BROK	An error occurs when calling sched_getparam(): Function not implemented
 posix/sched_setparam/sched_setparam_5-1	BROK	An error occurs when calling sched_getparam(): Function not implemented
-posix/sched_setparam/sched_setparam_9-1	BROK	An error occurs when calling shmget(): Function not implemented
+posix/sched_setparam/sched_setparam_9-1	BROK	An error occurs when calling sched_setscheduler(): Function not implemented
 posix/sched_setscheduler/sched_setscheduler_1-1	BROK	Error calling sched_setscheduler() for SCHED_FIFO policy
 posix/sched_setscheduler/sched_setscheduler_15-1	CONF	Process contention scope threads are not supported.
 posix/sched_setscheduler/sched_setscheduler_15-2	PASS
@@ -2061,7 +2061,7 @@ syscalls/futex_wait07	PASS
 syscalls/futex_wait_bitset01	PASS
 syscalls/futex_waitv01	CONF	futex2test.h:42: TCONF: syscall(449) __NR_futex_waitv not supported on your arch
 syscalls/futex_waitv02	CONF	futex2test.h:42: TCONF: syscall(449) __NR_futex_waitv not supported on your arch
-syscalls/futex_waitv03	BROK	futex_waitv03.c:47: TBROK: shmget(0, 4096, 3b6) failed: ENOSYS (38)
+syscalls/futex_waitv03	CONF	futex2test.h:42: TCONF: syscall(449) __NR_futex_waitv not supported on your arch
 syscalls/futex_wake01	PASS
 syscalls/futex_wake02	PASS
 syscalls/futex_wake03	TIMEOUT	futex_wake03.c:43: TFAIL: futex_wake() woken up 0 children, expected 1: SUCCESS (0)
@@ -2270,7 +2270,7 @@ syscalls/keyctl29	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel
 syscalls/keyctl30	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/kill02	PASS
 syscalls/kill03	PASS
-syscalls/kill05	BROK	kill05.c:89: TBROK: shmget(1627390008, 4096, 3b6) failed: ENOSYS (38)
+syscalls/kill05	PASS
 syscalls/kill06	PASS
 syscalls/kill08	PASS
 syscalls/kill10	PASS
@@ -2465,30 +2465,30 @@ syscalls/mremap08	PASS
 syscalls/mremap09	PASS
 syscalls/mseal01	CONF	mseal01.c:40: TCONF: syscall(462) __NR_mseal not supported on your arch
 syscalls/mseal02	CONF	mseal02.c:47: TCONF: syscall(462) __NR_mseal not supported on your arch
-syscalls/msgctl01	BROK	msgctl01.c:124: TBROK: msgget(1627390338, 7b0) failed: ENOSYS (38)
-syscalls/msgctl02	BROK	msgctl02.c:55: TBROK: msgget(1627390342, 7b0) failed: ENOSYS (38)
-syscalls/msgctl03	BROK	msgctl03.c:22: TBROK: msgget(0, 180) failed: ENOSYS (38)
-syscalls/msgctl04	BROK	msgctl04.c:92: TBROK: msgget(0, 380) failed: ENOSYS (38)
+syscalls/msgctl01	PASS
+syscalls/msgctl02	PASS
+syscalls/msgctl03	PASS
+syscalls/msgctl04	PASS
 syscalls/msgctl05	CONF	tst_test.c:1429: TCONF: test requires struct msqid64_ds to have the time_high fields
-syscalls/msgctl06	BROK	msgctl06.c:148: TBROK: msgget(0, 380) failed: ENOSYS (38)
-syscalls/msgctl12	BROK	msgctl12.c:49: TBROK: msgget(0, 180) failed: ENOSYS (38)
-syscalls/msgget01	FAIL	msgget01.c:33: TFAIL: msgget() failed: ENOSYS (38)
-syscalls/msgget02	BROK	msgget02.c:78: TBROK: msgget(1627390372, 600) failed: ENOSYS (38)
-syscalls/msgget03	CONF	tst_sys_conf.c:73: TCONF: Path not found: /proc/sys/kernel/msgmni: ENOENT (2)
+syscalls/msgctl06	PASS
+syscalls/msgctl12	PASS
+syscalls/msgget01	PASS
+syscalls/msgget02	PASS
+syscalls/msgget03	BROK	msgget03.c:43: TBROK: Failed to open FILE '/proc/sys/kernel/msgmni' for writing: EROFS (30)
 syscalls/msgget04	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/msgget05	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
-syscalls/msgrcv01	BROK	msgrcv01.c:68: TBROK: msgget(1627389960, 780) failed: ENOSYS (38)
-syscalls/msgrcv02	BROK	msgrcv02.c:75: TBROK: msgget(1627389964, 780) failed: ENOSYS (38)
+syscalls/msgrcv01	PASS
+syscalls/msgrcv02	PASS
 syscalls/msgrcv03	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
-syscalls/msgrcv05	BROK	msgrcv05.c:54: TBROK: msgget(1627389972, 780) failed: ENOSYS (38)
-syscalls/msgrcv06	BROK	msgrcv06.c:35: TBROK: msgget(1627389976, 780) failed: ENOSYS (38)
-syscalls/msgrcv07	BROK	msgrcv07.c:52: TBROK: msgget(1627389980, 780) failed: ENOSYS (38)
-syscalls/msgrcv08	BROK	msgrcv08.c:66: TBROK: msgget(1627389984, 780) failed: ENOSYS (38)
-syscalls/msgsnd01	BROK	msgsnd01.c:69: TBROK: msgget(1627389988, 780) failed: ENOSYS (38)
-syscalls/msgsnd02	BROK	msgsnd02.c:91: TBROK: msgget(1627389992, 780) failed: ENOSYS (38)
-syscalls/msgsnd05	BROK	msgsnd05.c:83: TBROK: msgget(1627389996, 780) failed: ENOSYS (38)
-syscalls/msgsnd06	BROK	msgsnd06.c:39: TBROK: msgget(1627390000, 780) failed: ENOSYS (38)
-syscalls/msgstress01	BROK	msgstress01.c:256: TBROK: Failed to open FILE '/proc/sys/kernel/msgmni' for reading: ENOENT (2)
+syscalls/msgrcv05	PASS
+syscalls/msgrcv06	PASS
+syscalls/msgrcv07	PASS
+syscalls/msgrcv08	PASS
+syscalls/msgsnd01	PASS
+syscalls/msgsnd02	PASS
+syscalls/msgsnd05	PASS
+syscalls/msgsnd06	PASS
+syscalls/msgstress01	TIMEOUT	msgstress01.c:275: TWARN: Number of messages reduced to 64
 syscalls/msync01	PASS
 syscalls/msync02	PASS
 syscalls/msync03	PASS
@@ -2772,23 +2772,23 @@ syscalls/select01	PASS
 syscalls/select02	PASS
 syscalls/select03	PASS
 syscalls/select04	PASS
-syscalls/semctl01	BROK	semctl01.c:267: TBROK: semget(0, 10, 780) failed: ENOSYS (38)
-syscalls/semctl02	BROK	semctl02.c:39: TBROK: semget(1627389964, 10, 600) failed: ENOSYS (38)
-syscalls/semctl03	BROK	semctl03.c:91: TBROK: semget(0, 10, 780) failed: ENOSYS (38)
-syscalls/semctl04	BROK	semctl04.c:67: TBROK: semget(1627389972, 10, 600) failed: ENOSYS (38)
-syscalls/semctl05	BROK	semctl05.c:48: TBROK: semget(0, 10, 780) failed: ENOSYS (38)
-syscalls/semctl06	FAIL	semctl06 1 TFAIL : semctl06.c:168: semget() failed errno 38
-syscalls/semctl07	BROK	semctl07.c:135: TBROK: semget(0, 1, 380) failed: ENOSYS (38)
+syscalls/semctl01	PASS
+syscalls/semctl02	PASS
+syscalls/semctl03	PASS
+syscalls/semctl04	PASS
+syscalls/semctl05	PASS
+syscalls/semctl06	PASS
+syscalls/semctl07	PASS
 syscalls/semctl08	CONF	tst_test.c:1429: TCONF: test requires struct semid64_ds to have the time_high fields
-syscalls/semctl09	BROK	semctl09.c:193: TBROK: semget(0, 2, 380) failed: ENOSYS (38)
-syscalls/semget01	FAIL	semget01.c:37: TFAIL: semget() failed: ENOSYS (38)
-syscalls/semget02	BROK	semget02.c:81: TBROK: semget(1627389997, 10, 600) failed: ENOSYS (38)
-syscalls/semget05	CONF	tst_sys_conf.c:73: TCONF: Path not found: /proc/sys/kernel/sem: ENOENT (2)
-syscalls/semop01	CONF	semop.h:48: TCONF: Test not supported on kernel/platform
-syscalls/semop02	CONF	semop.h:48: TCONF: Test not supported on kernel/platform
-syscalls/semop03	CONF	semop.h:48: TCONF: Test not supported on kernel/platform
-syscalls/semop04	BROK	semop04.c:68: TBROK: semget(9142, 1, 3b6) failed: ENOSYS (38)
-syscalls/semop05	FAIL	semget failed, errno = 38
+syscalls/semctl09	PASS
+syscalls/semget01	PASS
+syscalls/semget02	PASS
+syscalls/semget05	PASS
+syscalls/semop01	PASS
+syscalls/semop02	PASS
+syscalls/semop03	PASS
+syscalls/semop04	PASS
+syscalls/semop05	PASS
 syscalls/send01	TIMEOUT
 syscalls/send02	TIMEOUT
 syscalls/sendfile02	PASS
@@ -2810,7 +2810,7 @@ syscalls/sendfile09_64	CONF	sendfile09.c:44: TCONF: Test on large file needs 5G 
 syscalls/sendmmsg01	TIMEOUT
 syscalls/sendmmsg02	FAIL	sendmmsg02.c:48: TFAIL: sendmmsg() bad file descriptor invalid retval 1: SUCCESS (0)
 syscalls/sendmsg01	BROK	sendmsg01 1 TBROK : sendmsg01.c:544: ip/ifconfig failed to bring up loop back device
-syscalls/sendmsg02	BROK	sendmsg02 1 TBROK : sendmsg02.c:220: Couldn't allocate semaphore: errno=ENOSYS(38): Function not implemented
+syscalls/sendmsg02	PASS
 syscalls/sendmsg03	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/sendto01	TIMEOUT
 syscalls/sendto02	CONF	sendto02.c:38: TCONF: sctp protocol was not supported
@@ -2938,23 +2938,23 @@ syscalls/setxattr01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/setxattr02	BROK	setxattr02.c:192: TBROK: symlink(setxattr02testfile,setxattr02symlink) failed: EPERM (1)
 syscalls/setxattr03	BROK	setxattr03.c:139: TBROK: Set setxattr03immutable immutable failed: ENOTTY (25)
 syscalls/sgetmask01	CONF	sgetmask01 1 TCONF : sgetmask01.c:128: syscall(-1) __NR_ssetmask not supported on your arch
-syscalls/shmat01	BROK	shmat01.c:132: TBROK: shmget(1627390235, 8192, 780) failed: ENOSYS (38)
-syscalls/shmat02	BROK	shmat02.c:72: TBROK: shmget(1627390239, 8192, 780) failed: ENOSYS (38)
-syscalls/shmat03	BROK	shmat03.c:51: TBROK: shmget(0, 4096, 1ff) failed: ENOSYS (38)
-syscalls/shmat04	BROK	shmat04.c:36: TBROK: shmget(1627390248, 12288, 780) failed: ENOSYS (38)
-syscalls/shmctl01	BROK	shmctl01.c:246: TBROK: shmget(0, 2048, 380) failed: ENOSYS (38)
-syscalls/shmctl02	BROK	shmctl02.c:109: TBROK: shmget(0, 2048, 380) failed: ENOSYS (38)
-syscalls/shmctl03	FAIL	shmctl03.c:23: TFAIL: shmctl(0, IPC_INFO, ...) returned -1: ENOSYS (38)
-syscalls/shmctl04	BROK	shmctl04.c:163: TBROK: shmget(0, 2048, 380) failed: ENOSYS (38)
+syscalls/shmat01	PASS
+syscalls/shmat02	PASS
+syscalls/shmat03	PASS
+syscalls/shmat04	PASS
+syscalls/shmctl01	PASS
+syscalls/shmctl02	PASS
+syscalls/shmctl03	PASS
+syscalls/shmctl04	PASS
 syscalls/shmctl05	CONF	shmctl05.c:47: TCONF: syscall(216) __NR_remap_file_pages not supported on your arch
 syscalls/shmctl06	CONF	tst_test.c:1429: TCONF: test requires struct shmid64_ds to have the time_high fields
-syscalls/shmctl07	BROK	shmctl07.c:56: TBROK: shmget(0, 2048, 380) failed: ENOSYS (38)
-syscalls/shmctl08	BROK	shmctl08.c:91: TBROK: shmget(0, 2048, 3b6) failed: ENOSYS (38)
-syscalls/shmdt01	BROK	shmdt01.c:61: TBROK: shmget(1627390281, 4, 780) failed: ENOSYS (38)
-syscalls/shmdt02	BROK	shmdt02.c:38: TBROK: shmget(1627390285, 8192, 780) failed: ENOSYS (38)
-syscalls/shmget02	CONF	tst_sys_conf.c:73: TCONF: Path not found: /proc/sys/kernel/shmmax: ENOENT (2)
-syscalls/shmget03	BROK	shmget03.c:37: TBROK: fopen(/proc/sysvipc/shm,r) failed: ENOENT (2)
-syscalls/shmget04	BROK	shmget04.c:53: TBROK: shmget(1627390297, 2048, 600) failed: ENOSYS (38)
+syscalls/shmctl07	PASS
+syscalls/shmctl08	PASS
+syscalls/shmdt01	PASS
+syscalls/shmdt02	PASS
+syscalls/shmget02	BROK	tst_sys_conf.c:118: TBROK: Failed to open '/proc/sys/kernel/shmmax' for writing: EROFS (30)
+syscalls/shmget03	PASS
+syscalls/shmget04	PASS
 syscalls/shmget05	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/shmget06	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitable kernel config, see above!
 syscalls/shutdown01	BROK	shutdown01.c:65: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)

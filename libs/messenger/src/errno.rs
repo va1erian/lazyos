@@ -44,16 +44,24 @@ pub const EINVAL: i64 = 22;
 pub const ENFILE: i64 = 23;
 /// This task's descriptor table is full.
 pub const EMFILE: i64 = 24;
+/// The object does not have a part of that number.
+pub const EFBIG: i64 = 27;
 /// No space left.
 pub const ENOSPC: i64 = 28;
 /// The peer endpoint is gone.
 pub const EPIPE: i64 = 32;
+/// A value would leave its range.
+pub const ERANGE: i64 = 34;
 /// A call would deadlock (a nested call on a busy channel).
 pub const EDEADLK: i64 = 35;
 /// A path is too long.
 pub const ENAMETOOLONG: i64 = 36;
 /// Not implemented (and every call on a host without the gate).
 pub const ENOSYS: i64 = 38;
+/// There is no message of the kind asked for.
+pub const ENOMSG: i64 = 42;
+/// The object was removed during the call.
+pub const EIDRM: i64 = 43;
 /// A malformed message.
 pub const EBADMSG: i64 = 74;
 /// `recv` discarded the message it took off the queue (too big for the

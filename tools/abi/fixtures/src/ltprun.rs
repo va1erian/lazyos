@@ -31,6 +31,7 @@ const WORK: &str = "/tmp/ltp";
 const OUTPUT: &str = "/tmp/ltp.out";
 const SIGKILL: i32 = 9;
 const WNOHANG: i32 = 1;
+const IPC_RMID: i32 = 0;
 /// How long a killed test may take to be reaped before the guest is given up.
 const REAP: Duration = Duration::from_secs(10);
 /// The most output lines repeated on the serial port, and their length.
@@ -43,6 +44,9 @@ const LOG_BYTES: u64 = 256 * 1024;
 unsafe extern "C" {
     fn kill(pid: i32, sig: i32) -> i32;
     fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+    fn msgctl(id: i32, command: i32, argument: *mut u8) -> i32;
+    fn semctl(id: i32, semaphore: i32, command: i32, ...) -> i32;
+    fn shmctl(id: i32, command: i32, argument: *mut u8) -> i32;
 }
 
 /// What `run.cfg` asks for.
@@ -146,6 +150,29 @@ fn clear_strays() -> bool {
     false
 }
 
+/// Remove the System V objects a killed test left. They outlive it, and a test
+/// that took its user's whole share would leave none for the ones after it.
+fn clear_objects() {
+    let ids = |kind: &str| -> Vec<i32> {
+        let list = fs::read_to_string(format!("/proc/sysvipc/{kind}")).unwrap_or_default();
+        list.lines()
+            .filter_map(|line| line.split_whitespace().nth(1)?.parse().ok())
+            .collect()
+    };
+    for id in ids("msg") {
+        // SAFETY: removing an object reads no argument.
+        unsafe { msgctl(id, IPC_RMID, std::ptr::null_mut()) };
+    }
+    for id in ids("sem") {
+        // SAFETY: as above.
+        unsafe { semctl(id, 0, IPC_RMID) };
+    }
+    for id in ids("shm") {
+        // SAFETY: as above.
+        unsafe { shmctl(id, IPC_RMID, std::ptr::null_mut()) };
+    }
+}
+
 /// Give the next test an empty, world-writable directory (LTP tests drop to
 /// `nobody` and still create files there).
 fn fresh_work_dir() {
@@ -234,6 +261,7 @@ fn run_one(number: usize, entry: &str, limit: Duration) -> bool {
     let ms = started.elapsed().as_millis();
     // Also after a normal end: a child the test forgot would run into the next.
     let clean = clear_strays();
+    clear_objects();
     let (Some(status), true) = (status, clean) else {
         say(&format!("LTP:STUCK:{number}:{id}"));
         return false;

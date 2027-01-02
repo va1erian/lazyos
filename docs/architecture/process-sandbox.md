@@ -71,7 +71,8 @@ starts confined keeps only descriptors 0 to 2 and connected sockets.
 
 **Baseline.** A confined task may always read the data devices (`/dev/null`,
 `/dev/zero`, `/dev/full`, `/dev/random`, `/dev/urandom`; write to the first
-three) and the fabricated `/proc` (the machine and the task's own process), and
+three) and the fabricated `/proc` (the machine and the task's own process, but not
+`/proc/sysvipc`, which stands for the objects of [sysv-ipc.md](sysv-ipc.md)), and
 stat `/`. The list is `filepolicy::baseline`. Everything else needs a rule.
 
 **Visibility.** A task may stat the ancestors of what it was granted (a

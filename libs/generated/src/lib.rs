@@ -262,6 +262,11 @@ pub mod os_lazy_signal_v1;
 #[rustfmt::skip]
 pub mod os_lazy_sysmond_v1;
 
+#[cfg(feature = "sysvipc_v1")]
+/// `os.lazy.sysvipc.v1` (interface id `0x9f37162778fcc479`).
+#[rustfmt::skip]
+pub mod os_lazy_sysvipc_v1;
+
 #[cfg(feature = "timed_v1")]
 /// `os.lazy.timed.v1` (interface id `0xc3982ac21906d77`).
 #[rustfmt::skip]

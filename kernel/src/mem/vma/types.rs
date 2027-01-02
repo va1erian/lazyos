@@ -4,6 +4,7 @@ use alloc::sync::Arc;
 
 use super::Keep;
 use crate::fs::openfile::OpenFile;
+use crate::ipc::sysv::shm::Attachment;
 
 /// Access protection bits. The numeric values match Linux `PROT_*`, so a
 /// syscall argument can be masked straight into a `Prot`.
@@ -46,9 +47,10 @@ pub enum Kind {
     Stack,
     /// A `brk`/`sbrk` heap, populated on first touch.
     Heap,
-    /// A `MAP_SHARED` mapping of a memfd, mapped eagerly. Its pages belong to
-    /// the memfd, which holds the user-memory charge, so unmapping it gives
-    /// no quota back; `fork` keeps the pages shared (`pte::SHARED`).
+    /// A `MAP_SHARED` mapping of a memfd, or of a System V segment (which the
+    /// VMA then names like a file), mapped eagerly. Its pages belong to the
+    /// memfd, which holds the user-memory charge, so unmapping it gives no quota
+    /// back; `fork` keeps the pages shared (`pte::SHARED`).
     Shared,
     /// A `MAP_SHARED | MAP_ANONYMOUS` mapping, mapped eagerly and shared with
     /// `fork` children. The mapping's creator holds the charge, as for
@@ -85,9 +87,9 @@ pub struct Vma {
     pub end: u64,
     pub prot: Prot,
     pub kind: Kind,
-    /// The file a file mapping maps, as an id into its address space's file
-    /// table (`0` for every other kind). Ids are per address space and a
-    /// `fork` child keeps its parent's.
+    /// What a file mapping or a System V segment maps, as an id into its
+    /// address space's table of [`Backing`]s (`0` for everything else). Ids are
+    /// per address space and a `fork` child keeps its parent's.
     pub file: u32,
     /// The file offset of `start` (`0` without a file).
     pub file_off: u64,
@@ -138,6 +140,22 @@ impl Vma {
             0
         } else {
             self.file_off + (va - self.start)
+        }
+    }
+}
+
+/// What a range that names it maps.
+#[derive(Clone)]
+pub enum Backing {
+    File(Arc<OpenFile>),
+    Segment(Attachment),
+}
+
+impl Backing {
+    pub(super) fn file(&self) -> Option<&Arc<OpenFile>> {
+        match self {
+            Backing::File(file) => Some(file),
+            Backing::Segment(_) => None,
         }
     }
 }

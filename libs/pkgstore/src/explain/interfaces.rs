@@ -284,6 +284,11 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
         "Signal programs it may already stop, and wait for signals",
     ),
     (
+        "os.lazy.sysvipc.v1",
+        LOW,
+        "Use numbered shared memory, queues and semaphores, as their owners allow",
+    ),
+    (
         "os.lazy.vfs.v1",
         LOW,
         "Look up and make shortcuts between files, only where it may already use files",

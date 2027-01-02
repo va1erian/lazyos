@@ -58,11 +58,15 @@ errnos! {
     INVAL = EINVAL, "invalid argument";
     NFILE = ENFILE, "the system has too many open files";
     MFILE = EMFILE, "too many open handles";
+    FBIG = EFBIG, "no part of that number";
     NOSPC = ENOSPC, "no space left";
     PIPE = EPIPE, "the service is gone";
+    RANGE = ERANGE, "out of range";
     DEADLK = EDEADLK, "the call would deadlock";
     NAMETOOLONG = ENAMETOOLONG, "name too long";
     NOSYS = ENOSYS, "not implemented";
+    NOMSG = ENOMSG, "no such message";
+    IDRM = EIDRM, "removed meanwhile";
     BADMSG = EBADMSG, "malformed message";
     MSGSIZE = EMSGSIZE, "message too large";
     NOTSUP = ENOTSUP, "not supported";

@@ -14,6 +14,7 @@
 //! * [`mqueue`]: `os.lazy.mqueue.v1`, POSIX message queues by name.
 //! * [`shm`]: `os.lazy.shm.v1`, POSIX shared memory objects by name.
 //! * [`signal`]: `os.lazy.signal.v1`, sending and taking signals.
+//! * [`sysvipc`]: `os.lazy.sysvipc.v1`, the System V IPC objects by number.
 //! * [`vfs`]: `os.lazy.vfs.v1`, files by path.
 
 use alloc::vec::Vec;
@@ -33,6 +34,7 @@ pub mod mqueue;
 pub mod process;
 pub mod shm;
 pub mod signal;
+pub mod sysvipc;
 pub mod vfs;
 
 /// Every kernel service: its name, its interface and what answers it.
@@ -44,6 +46,7 @@ const SERVICES: &[(&str, u64, Serve)] = &[
     (mqueue::NAME, mqueue::INTERFACE, mqueue::serve),
     (shm::NAME, shm::INTERFACE, shm::serve),
     (signal::NAME, signal::INTERFACE, signal::serve),
+    (sysvipc::NAME, sysvipc::INTERFACE, sysvipc::serve),
     (vfs::NAME, vfs::INTERFACE, vfs::serve),
 ];
 

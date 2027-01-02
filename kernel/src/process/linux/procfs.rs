@@ -169,8 +169,7 @@ pub(super) fn meta(path: &str) -> Option<Meta> {
         return Some(meta);
     }
     let Some(kind) = Kind::at(path) else {
-        let files = super::procinfo::FILES;
-        let Some(index) = files.iter().position(|file| *file == path) else {
+        let Some(index) = super::procinfo::files().position(|file| file == path) else {
             return super::procpid::meta(path);
         };
         let size = super::procinfo::contents(path)?.len() as u64;
@@ -199,10 +198,11 @@ fn file_meta(ino: u64, size: u64) -> Meta {
 /// directory that is not one of these.
 pub(super) fn children(dir: &str) -> Option<Vec<(String, bool)>> {
     let files = |prefix: &str, names: &mut Vec<(String, bool)>| {
-        for path in super::procinfo::FILES
-            .iter()
-            .chain(["/proc/mounts", "/proc/self/mounts", "/proc/self/mountinfo"].iter())
-        {
+        for path in super::procinfo::files().chain([
+            "/proc/mounts",
+            "/proc/self/mounts",
+            "/proc/self/mountinfo",
+        ]) {
             if let Some(name) = path.strip_prefix(prefix) {
                 if !name.contains('/') {
                     names.push((String::from(name), false));
@@ -215,7 +215,7 @@ pub(super) fn children(dir: &str) -> Option<Vec<(String, bool)>> {
         "/etc" => names.extend(super::etcfs::names()),
         "/proc" => {
             names.extend(super::procpid::pids().into_iter().map(|pid| (pid, true)));
-            for dir in ["self", "sys", "thread-self"] {
+            for dir in ["self", "sys", "sysvipc", "thread-self"] {
                 names.push((String::from(dir), true));
             }
             files("/proc/", &mut names);
@@ -239,6 +239,7 @@ pub(super) fn children(dir: &str) -> Option<Vec<(String, bool)>> {
         "/proc/sys/fs" => names.push((String::from("inotify"), true)),
         "/proc/sys/fs/inotify" => files("/proc/sys/fs/inotify/", &mut names),
         "/proc/sys/kernel" => files("/proc/sys/kernel/", &mut names),
+        "/proc/sysvipc" => files("/proc/sysvipc/", &mut names),
         _ => return super::procpid::children(dir).or_else(|| super::etcmap::children(dir)),
     }
     Some(names)

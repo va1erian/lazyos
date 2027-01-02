@@ -12,7 +12,7 @@ use crate::process::linux::{
     attr, creds, dents, enosys, epoll, extra, fd, fifos, filecopy, filerw, filesys, futex, inotify,
     io, iov, libpath, links, locks, mem, memfd, memlock, misc, mmapvfs, mqueue, mremap, msgio,
     pathops, pipes, procattr, procctl, resources, robust, schedattr, schedcalls, select, sendfile,
-    sig, siginfo, socket, stat, statx, time, timers, wait,
+    sig, siginfo, socket, stat, statx, sysv, time, timers, wait,
 };
 use crate::task;
 
@@ -52,6 +52,18 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         22 => pipes::sys_pipe(a1, 0),      // pipe(fds)
         25 => mremap::sys_mremap(a1, a2, a3, a4, a5), // mremap(old, old_size, new_size, flags, new)
         26 => mmapvfs::sys_msync(a1, a2, a3), // msync(addr, len, flags)
+        29 => sysv::shm::sys_shmget(a1, a2, a3), // shmget(key, size, flags)
+        30 => sysv::shm::sys_shmat(a1, a2, a3), // shmat(id, address, flags)
+        31 => sysv::shm::sys_shmctl(a1, a2, a3), // shmctl(id, command, argument)
+        64 => sysv::sem::sys_semget(a1, a2, a3), // semget(key, count, flags)
+        65 => sysv::sem::sys_semtimedop(a1, a2, a3, 0), // semop(id, operations, count)
+        66 => sysv::sem::sys_semctl(a1, a2, a3, a4), // semctl(id, semaphore, command, argument)
+        67 => sysv::shm::sys_shmdt(a1),    // shmdt(address)
+        68 => sysv::msg::sys_msgget(a1, a2), // msgget(key, flags)
+        69 => sysv::msg::sys_msgsnd(a1, a2, a3, a4), // msgsnd(id, message, len, flags)
+        70 => sysv::msg::sys_msgrcv(a1, a2, a3, a4, a5), // msgrcv(id, message, max, type, flags)
+        71 => sysv::msg::sys_msgctl(a1, a2, a3), // msgctl(id, command, argument)
+        220 => sysv::sem::sys_semtimedop(a1, a2, a3, a4), // semtimedop(.., timeout)
         32 => fd::sys_dup(a1),             // dup
         33 => fd::sys_dup2(a1, a2),        // dup2
         // nanosleep(req, rem) is always relative, so the clock is irrelevant.

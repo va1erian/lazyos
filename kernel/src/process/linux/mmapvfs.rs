@@ -67,6 +67,21 @@ pub(super) fn unmap_vmas(table: AddressSpace, start: u64, end: u64, always: bool
     Gone { vmas, charged }
 }
 
+/// Empty `[start, end)` for what is to be mapped there, and give what it was
+/// charged. `always` is [`unmap_vmas`]'s.
+///
+/// Changes of a file's pages are written back, and another thread can map
+/// something there while this one waits for the disk. Its pages would go on
+/// under the new mapping's rights, so the range is looked at again. Nothing
+/// waits between the last look and the caller.
+pub(super) fn make_way(table: AddressSpace, start: u64, end: u64, always: bool) -> u64 {
+    let mut charged = unmap_vmas(table, start, end, always).charged;
+    while !vma::find_range(table, start, end).is_empty() {
+        charged += unmap_vmas(table, start, end, false).charged;
+    }
+    charged
+}
+
 const MS_ASYNC: u64 = 1;
 const MS_INVALIDATE: u64 = 2;
 const MS_SYNC: u64 = 4;
@@ -113,7 +128,7 @@ fn map_file(spec: &Mapping, file: Arc<OpenFile>, offset: u64, shared: bool) -> u
     let table = spec.table;
     let mut replaced = 0u64;
     if spec.fixed {
-        replaced = unmap_vmas(table, spec.base, spec.end, true).charged;
+        replaced = make_way(table, spec.base, spec.end, true);
     }
     let kind = if shared {
         Kind::FileShared
@@ -146,7 +161,7 @@ fn map_snapshot(spec: &Mapping, fd: u64, offset: u64) -> u64 {
     let table = spec.table;
     let mut replaced = 0u64;
     if spec.fixed {
-        replaced = unmap_vmas(table, spec.base, spec.end, true).charged;
+        replaced = make_way(table, spec.base, spec.end, true);
     }
     let mut va = spec.base;
     while va < spec.end {
@@ -188,7 +203,8 @@ fn fill_snapshot_page(table: AddressSpace, fd: u64, va: u64, offset: u64, prot: 
 }
 
 /// `mprotect` on a shared file mapping gains write access: the open file
-/// must allow it (`EACCES` otherwise). The pages themselves become writable,
+/// must allow it (`EACCES` otherwise), and a System V segment must have been
+/// attached for writing. The pages themselves become writable,
 /// and dirty, through their write-protection fault.
 pub(super) fn protect_shared(
     table: AddressSpace,
@@ -200,6 +216,9 @@ pub(super) fn protect_shared(
         return Ok(());
     }
     for piece in vma::find_range(table, start, end) {
+        if !vma::segment_may_write(table, &piece) {
+            return Err(err(EACCES));
+        }
         if piece.kind != Kind::FileShared || piece.prot.has_write() {
             continue;
         }

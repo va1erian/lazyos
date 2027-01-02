@@ -185,6 +185,12 @@
 > `mq_notify` with `SIGEV_THREAD`, which a C library does through a netlink
 > socket, and the `mqueue` filesystem that lists queues as files.
 
+> **System V IPC.** `shmget` to `shmdt`, `semget` to `semtimedop` and `msgget` to
+> `msgctl` (29 to 31, 64 to 71, 220) are supported, with `SEM_UNDO`,
+> `/proc/sysvipc` and the limits in `/proc/sys/kernel`, and
+> `os.lazy.sysvipc.v1` reaches the same objects through Messenger:
+> [`architecture/sysv-ipc.md`](architecture/sysv-ipc.md) (also what is missing).
+
 > **Queued signals.** `rt_sigqueueinfo` and `rt_tgsigqueueinfo` (129, 297)
 > send a signal with a word, real-time signals wait as often as they were sent,
 > and `rt_sigtimedwait` (128) takes one without a handler.

@@ -863,6 +863,9 @@ linux_filemap_refusals_and_protection trusted hands the syscall surface kernel b
 linux_filemap_fork trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_filemap_truncate_and_unlink trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_filemap_partial_unmap_and_mremap trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_stores_after_a_move trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_mapped_over_meanwhile trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_filemap_moved_meanwhile trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_filemap_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_filemap_dirty_tracking_and_flusher trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_filemap_parked_fault_stale_translation trusted hands the syscall surface kernel buffers, and needs linux-abi too
@@ -944,6 +947,47 @@ mqueue_service_waits trusted hands the syscall surface kernel buffers, and needs
 mqueue_soak_messages trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_soak_queues trusted hands the syscall surface kernel buffers, and needs linux-abi too
 mqueue_soak_waiters trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_shm_two_processes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_shm_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_shm_permissions linux-abi the Linux personality has no WebAssembly ABI backend
+sysv_shm_ownership trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_shm_limits linux-abi the Linux personality has no WebAssembly ABI backend
+sysv_shm_listing trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_shm_addresses trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_shm_attached_often trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_shm_read_only linux-abi the Linux personality has no WebAssembly ABI backend
+sysv_shm_fork trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_shm_pieces trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_shm_scattered trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_shm_removed_in_use trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_msg_types trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_msg_sizes trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_msg_capacity trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_msg_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_msg_permissions trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_values trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_all_or_none trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_permissions trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_undo trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_undo_edges trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_undo_swept trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_waits_for_enough trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_waits_for_zero trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_waits_are_cheap trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_crowd trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_sem_timeouts trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_msg_waits trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_waits_end_with_the_object trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_waits_end_with_a_signal trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_waits_lose_their_right trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_service_segments trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_service_queues trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_service_semaphores trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_soak_segments trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_soak_queue trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_soak_hand_over trusted hands the syscall surface kernel buffers, and needs linux-abi too
+sysv_soak_undo linux-abi the Linux personality has no WebAssembly ABI backend
 linux_symlink_is_a_node trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_symlink_names_not_targets trusted hands the syscall surface kernel buffers, and needs linux-abi too
@@ -1115,6 +1159,7 @@ confine_symlinks trusted hands the syscall surface kernel buffers, and needs lin
 confine_vfs_service trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_shared_memory trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_message_queues trusted hands the syscall surface kernel buffers, and needs linux-abi too
+confine_sysv_ipc trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_file_watches trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_execve_and_native_programs trusted hands the syscall surface kernel buffers, and needs linux-abi too
 confine_native_filesystem_calls trusted hands the syscall surface kernel buffers
