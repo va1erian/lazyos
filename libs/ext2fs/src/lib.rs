@@ -30,6 +30,8 @@
 //!   block maps, with sparse holes, and `truncate` (grow and shrink);
 //! * timestamps stamped from the [`Clock`] (UTC wall time), and `setattr` for
 //!   `chmod`/`chown`/`utimensat` (`attr.rs`);
+//! * extended attributes (`user.`, `trusted.` and `security.` names) in
+//!   Linux's format, one block an inode (`xattr.rs`);
 //! * a clean/dirty superblock state (`s_state`) and [`Ext2::flush`], which
 //!   flushes the device and then marks the volume clean (see `state.rs`).
 //!
@@ -40,8 +42,8 @@
 //!   [`Ext2::open`]. An internal JBD2 journal is understood (`journal/`).
 //! * Files are capped at [`MAX_FILE_SIZE`] (2 GiB - 1); directories may use
 //!   only the direct and single-indirect blocks.
-//! * No symlinks or device nodes yet: only files and directories are modelled,
-//!   so an inode with any other type bits answers [`Ext2Error::NotSupported`].
+//! * No device nodes or sockets: an inode of such a type answers
+//!   [`Ext2Error::NotSupported`].
 //! * Directories are scanned linearly; an indexed (htree) directory can be read
 //!   but not changed ([`Ext2Error::NotSupported`]), because a linear scan cannot
 //!   keep its index coherent.
@@ -113,6 +115,7 @@ mod state;
 mod symlink;
 mod truncate;
 mod types;
+mod xattr;
 
 #[cfg(any(test, feature = "check"))]
 extern crate std;
@@ -151,8 +154,8 @@ pub const ORPHAN_PREFIX: &str = ".unlinked-";
 /// to raise.
 pub const MAX_LINKS: u16 = 32_000;
 pub use types::{
-    AttrChange, DirEntry, FileKind, FsStats, InodeMeta, Owner, Times, S_IFDIR, S_IFIFO, S_IFLNK,
-    S_IFMT, S_IFREG,
+    AttrChange, DirEntry, FileKind, FsStats, InodeMeta, Owner, Times, XattrMode, S_IFDIR, S_IFIFO,
+    S_IFLNK, S_IFMT, S_IFREG,
 };
 
 use layout::*;

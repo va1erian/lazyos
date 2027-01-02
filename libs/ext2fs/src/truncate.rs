@@ -93,14 +93,17 @@ impl Ext2 {
         }
     }
 
-    /// Free every block an inode owns, for an inode being deleted. The inode is
-    /// persisted with no block pointers before any block is freed.
+    /// Free every block an inode owns, its extended attributes' included, for an
+    /// inode being deleted. The inode is persisted with no block pointers
+    /// before any block is freed.
     pub(super) fn free_inode_blocks(
         &self,
         ino: u32,
         inode: &mut [u8; INODE_CORE_SIZE],
     ) -> Result<(), Ext2Error> {
-        self.shrink_blocks(ino, inode, 0)
+        let attributes = self.detach_attributes(inode);
+        self.shrink_blocks(ino, inode, 0)?;
+        self.drop_attributes(attributes)
     }
 
     /// Release every block beyond the first `keep` logical blocks: commit the

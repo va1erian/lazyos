@@ -48,6 +48,7 @@ errnos! {
     NXIO = ENXIO, "nobody at the other end";
     TOOBIG = E2BIG, "too large for the buffer";
     BADF = EBADF, "bad descriptor";
+    CHILD = ECHILD, "no such child process";
     AGAIN = EAGAIN, "try again later";
     NOMEM = ENOMEM, "out of memory or quota";
     ACCES = EACCES, "permission denied";
@@ -67,6 +68,7 @@ errnos! {
     NOSYS = ENOSYS, "not implemented";
     NOMSG = ENOMSG, "no such message";
     IDRM = EIDRM, "removed meanwhile";
+    NODATA = ENODATA, "no such attribute";
     BADMSG = EBADMSG, "malformed message";
     MSGSIZE = EMSGSIZE, "message too large";
     NOTSUP = ENOTSUP, "not supported";

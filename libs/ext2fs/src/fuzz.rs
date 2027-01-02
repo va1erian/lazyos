@@ -23,6 +23,8 @@
 //! consistency is promised for a volume that was corrupted, only safety. In
 //! model mode the repair must find nothing to do on the finished volume.
 
+mod corrupt;
+
 use core::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -97,7 +99,7 @@ pub fn run(data: &[u8]) {
     if head & 1 == 0 {
         model_mode(&io, script, head & 4 != 0);
     } else {
-        corruption_mode(&io, script);
+        corrupt::corruption_mode(&io, script);
     }
 }
 
@@ -414,86 +416,6 @@ fn walk(fs: &Ext2, dir: &str, out: &mut Model) {
             }
             FileKind::Fifo => {
                 out.insert(path, Node::Fifo(Rc::new(())));
-            }
-        }
-    }
-}
-
-/// Overwrite metadata bytes as the script says, then use the volume.
-fn corruption_mode(io: &MemIo, script: &[u8]) {
-    {
-        let fs = open(io);
-        for dir in ["/d0", "/d0/sub", "/d1"] {
-            fs.mkdir(dir, 0o755, Owner::ROOT).expect("mkdir");
-        }
-        for (path, size) in [("/a", 100usize), ("/d0/b", 5000), ("/d0/sub/c", 40_000)] {
-            fs.write_file(path, &std::vec![7u8; size], 0o644, 0, 0, 5)
-                .expect("seed");
-        }
-        for (path, len) in [("/d0/fast", 9), ("/d1/slow", 300)] {
-            fs.symlink(path, &"x".repeat(len), Owner::ROOT)
-                .expect("symlink");
-        }
-        fs.flush().expect("flush");
-    }
-    io.with_bytes(|image| {
-        for edit in script.as_chunks::<3>().0.iter().take(64) {
-            let at = (usize::from(edit[0]) << 8 | usize::from(edit[1])) % CORRUPT_SPAN;
-            image[at] = edit[2];
-        }
-    });
-    let Ok(fs) = Ext2::open(alloc::boxed::Box::new(io.clone()), clock) else {
-        return; // refused: the right answer for most corruptions
-    };
-    let mut budget = WALK_BUDGET;
-    exercise(&fs, "/", 0, &mut budget);
-    let _ = fs.statfs();
-    let _ = fs.mkdir("/new", 0o755, Owner::ROOT);
-    let _ = fs.write_file("/new/x", &[1u8; 3000], 0o600, 1, 2, 9);
-    let _ = fs.rename("/a", "/new/a");
-    let _ = fs.truncate("/new/x", 10);
-    let _ = fs.rename("/d0/fast", "/new/fast");
-    let _ = fs.unlink("/d1/slow");
-    let _ = fs.reclaim_orphans(".unlinked-");
-    // The crash repair must refuse or repair, never panic or loop; what it
-    // leaves must still be usable.
-    if fs.repair().is_ok() {
-        let mut budget = WALK_BUDGET;
-        exercise(&fs, "/", 0, &mut budget);
-    }
-    let _ = fs.remove_tree("/new");
-    let _ = fs.remove_tree("/d0");
-    let _ = fs.flush();
-}
-
-fn exercise(fs: &Ext2, dir: &str, depth: usize, budget: &mut usize) {
-    let Ok(entries) = fs.readdir(dir) else { return };
-    for entry in entries {
-        if *budget == 0 {
-            return;
-        }
-        *budget -= 1;
-        let path = if dir == "/" {
-            std::format!("/{}", entry.name)
-        } else {
-            std::format!("{dir}/{}", entry.name)
-        };
-        let _ = fs.lookup(&path);
-        match entry.kind {
-            FileKind::File => {
-                let mut buf = [0u8; 600];
-                let _ = fs.read(&path, 0, &mut buf);
-                let _ = fs.read(&path, 70_000, &mut buf);
-                let _ = fs.link_count(&path);
-                let _ = fs.mapped_block(&path, 0);
-            }
-            FileKind::Dir if depth < 6 => exercise(fs, &path, depth + 1, budget),
-            FileKind::Dir => {}
-            FileKind::Symlink => {
-                let _ = fs.read_link(&path);
-            }
-            FileKind::Fifo => {
-                let _ = fs.open_fifo(&path);
             }
         }
     }

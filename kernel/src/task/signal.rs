@@ -71,6 +71,7 @@ mod native;
 mod pend;
 mod registry;
 mod send;
+mod stop;
 mod sweep;
 mod types;
 
@@ -102,6 +103,8 @@ pub use registry::{
     ensure_process, exec_thread, forget, fork_inherit, registry_locked, thread_born,
     thread_generation,
 };
+pub use stop::ends_sleep;
+use stop::{continue_process, stop_process};
 pub use types::*;
 
 #[cfg(lazyos_tests)]

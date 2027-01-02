@@ -34,7 +34,8 @@ use core::ops::Range;
 
 use super::BlockCache;
 use crate::layout::{
-    kind_from_mode, le16, put32, INO_BLOCK, INO_BLOCKS, INO_DIR_ACL, INO_LINKS, INO_MODE, INO_SIZE,
+    kind_from_mode, le16, le32, put32, INO_BLOCK, INO_BLOCKS, INO_DIR_ACL, INO_FILE_ACL, INO_LINKS,
+    INO_MODE, INO_SIZE,
 };
 use crate::FileKind;
 
@@ -45,7 +46,16 @@ const SLOTS: Range<usize> = INO_BLOCK..INO_BLOCK + 60;
 /// file is empty. Anything else has no data (a FIFO), holds it in the inode (a
 /// short link) or in a block of no known owner, which every subset writes (a
 /// long link, a directory).
-pub(super) fn standalone(inode: &mut [u8]) {
+///
+/// Nor has it extended attributes yet, whatever it is: their block, of
+/// `block_sectors`, belongs to the inode, so only the inode's own writeback
+/// takes it along.
+pub(super) fn standalone(inode: &mut [u8], block_sectors: u32) {
+    if le32(inode, INO_FILE_ACL) != 0 {
+        let owned = le32(inode, INO_BLOCKS).saturating_sub(block_sectors);
+        put32(inode, INO_BLOCKS, owned);
+        put32(inode, INO_FILE_ACL, 0);
+    }
     if kind_from_mode(le16(inode, INO_MODE)) == Some(FileKind::File) {
         put32(inode, INO_SIZE, 0);
         put32(inode, INO_DIR_ACL, 0);

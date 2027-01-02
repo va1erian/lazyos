@@ -45,7 +45,7 @@ posix/aio_suspend/aio_suspend_1-1	BROK	aio_suspend/1-1.c Error : AIOCB 6 already
 posix/aio_suspend/aio_suspend_3-1	PASS
 posix/aio_suspend/aio_suspend_4-1	FAIL	aio_suspend/4-1.c aio_suspend() should return -1
 posix/aio_suspend/aio_suspend_5-1	CONF
-posix/aio_suspend/aio_suspend_9-1	TIMEOUT
+posix/aio_suspend/aio_suspend_9-1	FLAKY	passes on a slow machine; on a fast one it ends unresolved and says nothing
 posix/aio_write/aio_write_1-1	PASS
 posix/aio_write/aio_write_1-2	PASS
 posix/aio_write/aio_write_2-1	PASS
@@ -83,7 +83,7 @@ posix/clock_gettime/clock_gettime_8-2	FAIL	At least one test FAILED -- see above
 posix/clock_nanosleep/clock_nanosleep_1-1	PASS
 posix/clock_nanosleep/clock_nanosleep_1-3	PASS
 posix/clock_nanosleep/clock_nanosleep_1-4	PASS
-posix/clock_nanosleep/clock_nanosleep_1-5	FLAKY	SIGSTOP then SIGCONT sometimes ends the sleep early (EINTR); Linux resumes it
+posix/clock_nanosleep/clock_nanosleep_1-5	PASS
 posix/clock_nanosleep/clock_nanosleep_10-1	PASS
 posix/clock_nanosleep/clock_nanosleep_11-1	PASS
 posix/clock_nanosleep/clock_nanosleep_13-1	PASS
@@ -97,7 +97,7 @@ posix/clock_settime/clock_settime_17-1	PASS
 posix/clock_settime/clock_settime_17-2	PASS
 posix/clock_settime/clock_settime_19-1	PASS
 posix/clock_settime/clock_settime_20-1	PASS
-posix/clock_settime/clock_settime_4-1	BROK	sigwait() was not successful
+posix/clock_settime/clock_settime_4-1	CONF	Clock adjustment detected (elapsed 9s, expected ~12s)
 posix/clock_settime/clock_settime_4-2	FAIL	timer should have expired _immediately_
 posix/clock_settime/clock_settime_5-1	PASS
 posix/clock_settime/clock_settime_5-2	PASS
@@ -123,18 +123,18 @@ posix/conformance/definitions/signal_h/signal_h_19-1	PASS
 posix/conformance/definitions/signal_h/signal_h_26-1	PASS
 posix/ctime/ctime_1-1	PASS
 posix/difftime/difftime_1-1	PASS
-posix/fork/fork_1-1	BROK
+posix/fork/fork_1-1	PASS
 posix/fork/fork_11-1	PASS
 posix/fork/fork_12-1	PASS
 posix/fork/fork_13-1	PASS
-posix/fork/fork_14-1	BROK
-posix/fork/fork_16-1	BROK
+posix/fork/fork_14-1	PASS
+posix/fork/fork_16-1	PASS
 posix/fork/fork_17-1	BROK
 posix/fork/fork_17-2	BROK
-posix/fork/fork_18-1	BROK	Test ../../../conformance/interfaces/fork/18-1.c unresolved: got -1 (No error information) on line 140 (No notification occured -- per process timers
-posix/fork/fork_19-1	BROK	Failed to create the message queue descriptor: Function not implemented
+posix/fork/fork_18-1	PASS
+posix/fork/fork_19-1	PASS
 posix/fork/fork_2-1	PASS
-posix/fork/fork_21-1	BROK
+posix/fork/fork_21-1	PASS
 posix/fork/fork_22-1	FAIL	Test ../../../conformance/interfaces/fork/22-1.c FAILED: The process CPU-time clock was not reset in child
 posix/fork/fork_3-1	PASS
 posix/fork/fork_4-1	PASS
@@ -159,12 +159,12 @@ posix/functional/threads/schedule/schedule_1-2	BROK	Test ../../../functional/thr
 posix/functional/timers/clocks/clocks_invaliddates	FAIL	FAIL: test(2147483647,999999999), secdelta: -1, nsecdelta: 993739241
 posix/functional/timers/clocks/clocks_twopsetclock	PASS
 posix/functional/timers/timers/timers_twoevtimers	PASS
-posix/functional/timers/timers/timers_twoptimers	BROK	sigwait() failed
+posix/functional/timers/timers/timers_twoptimers	PASS
 posix/getpid/getpid_1-1	PASS
 posix/gmtime/gmtime_1-1	PASS
 posix/gmtime/gmtime_2-1	PASS
 posix/kill/kill_1-1	PASS
-posix/kill/kill_1-2	FAIL	Test FAILED
+posix/kill/kill_1-2	PASS
 posix/kill/kill_2-1	PASS
 posix/kill/kill_2-2	PASS
 posix/kill/kill_3-1	PASS
@@ -176,18 +176,18 @@ posix/killpg/killpg_5-1	PASS
 posix/killpg/killpg_6-1	PASS
 posix/killpg/killpg_8-1	PASS
 posix/lio_listio/lio_listio_1-1	PASS
-posix/lio_listio/lio_listio_10-1	TIMEOUT
+posix/lio_listio/lio_listio_10-1	PASS
 posix/lio_listio/lio_listio_12-1	PASS
 posix/lio_listio/lio_listio_13-1	FAIL	lio_listio/13-1.c Error lio_listio() should have returned -1
 posix/lio_listio/lio_listio_14-1	FAIL	lio_listio/14-1.c Error lio_listio() Resource temporarily unavailable
-posix/lio_listio/lio_listio_15-1	TIMEOUT
+posix/lio_listio/lio_listio_15-1	FLAKY	counts the signals of single requests when the list's comes, which the C library may send before the last of them
 posix/lio_listio/lio_listio_18-1	FAIL	lio_listio/18-1.c Error lio_listio() should have returned -1: 0
 posix/lio_listio/lio_listio_2-1	BROK	lio_listio/2-1.c Error creating sockets(): Invalid argument
-posix/lio_listio/lio_listio_3-1	TIMEOUT
-posix/lio_listio/lio_listio_4-1	TIMEOUT
+posix/lio_listio/lio_listio_3-1	PASS
+posix/lio_listio/lio_listio_4-1	FLAKY	counts the signals of single requests when the list's comes, which the C library may send before the last of them
 posix/lio_listio/lio_listio_5-1	FAIL	lio_listio/5-1.c lio_listio() accepts invalid opcode
 posix/lio_listio/lio_listio_6-1	PASS
-posix/lio_listio/lio_listio_7-1	TIMEOUT
+posix/lio_listio/lio_listio_7-1	FLAKY	counts the signals of single requests when the list's comes, which the C library may send before the last of them
 posix/lio_listio/lio_listio_8-1	PASS
 posix/lio_listio/lio_listio_9-1	PASS
 posix/localtime/localtime_1-1	PASS
@@ -382,7 +382,7 @@ posix/nanosleep/nanosleep_1-3	PASS
 posix/nanosleep/nanosleep_10000-1	PASS
 posix/nanosleep/nanosleep_2-1	PASS
 posix/nanosleep/nanosleep_3-1	PASS
-posix/nanosleep/nanosleep_3-2	FLAKY	SIGSTOP then SIGCONT sometimes ends the sleep early (EINTR); Linux resumes it
+posix/nanosleep/nanosleep_3-2	PASS
 posix/nanosleep/nanosleep_5-1	PASS
 posix/nanosleep/nanosleep_5-2	PASS
 posix/nanosleep/nanosleep_6-1	PASS
@@ -478,11 +478,11 @@ posix/pthread_cond_broadcast/pthread_cond_broadcast_1-1	PASS
 posix/pthread_cond_broadcast/pthread_cond_broadcast_1-2	CONF
 posix/pthread_cond_broadcast/pthread_cond_broadcast_2-1	PASS
 posix/pthread_cond_broadcast/pthread_cond_broadcast_2-2	PASS
-posix/pthread_cond_broadcast/pthread_cond_broadcast_2-3	TIMEOUT
+posix/pthread_cond_broadcast/pthread_cond_broadcast_2-3	PASS
 posix/pthread_cond_broadcast/pthread_cond_broadcast_4-1	PASS
 posix/pthread_cond_broadcast/pthread_cond_broadcast_4-2	FLAKY	threads under a stream of signals: such a test ends in a second or hangs with them asleep; cause unknown
 posix/pthread_cond_destroy/pthread_cond_destroy_1-1	PASS
-posix/pthread_cond_destroy/pthread_cond_destroy_2-1	TIMEOUT
+posix/pthread_cond_destroy/pthread_cond_destroy_2-1	PASS
 posix/pthread_cond_destroy/pthread_cond_destroy_3-1	PASS
 posix/pthread_cond_destroy/speculative/pthread_cond_destroy_speculative_4-1	CONF	UNSUPPORTED: The standard recommends returning 16, EBUSY, but got 0, No error information
 posix/pthread_cond_init/pthread_cond_init_1-1	PASS
@@ -491,7 +491,7 @@ posix/pthread_cond_init/pthread_cond_init_3-1	PASS
 posix/pthread_cond_init/pthread_cond_init_4-1	BROK	Failed: func: setrlimit() rc: Operation not permitted (1)
 posix/pthread_cond_init/pthread_cond_init_4-3	PASS
 posix/pthread_cond_signal/pthread_cond_signal_1-1	PASS
-posix/pthread_cond_signal/pthread_cond_signal_1-2	TIMEOUT
+posix/pthread_cond_signal/pthread_cond_signal_1-2	PASS
 posix/pthread_cond_signal/pthread_cond_signal_2-1	PASS
 posix/pthread_cond_signal/pthread_cond_signal_2-2	PASS
 posix/pthread_cond_signal/pthread_cond_signal_4-1	PASS
@@ -500,17 +500,17 @@ posix/pthread_cond_timedwait/pthread_cond_timedwait_1-1	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_2-1	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_2-2	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_2-3	PASS
-posix/pthread_cond_timedwait/pthread_cond_timedwait_2-4	BROK	Test ../../../conformance/interfaces/pthread_cond_timedwait/2-4.c unresolved: got 110 (Operation timed out) on line 190 ([child] Cond timedwait return
+posix/pthread_cond_timedwait/pthread_cond_timedwait_2-4	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_2-5	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_2-6	PASS
-posix/pthread_cond_timedwait/pthread_cond_timedwait_2-7	TIMEOUT
+posix/pthread_cond_timedwait/pthread_cond_timedwait_2-7	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_3-1	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_4-1	PASS
-posix/pthread_cond_timedwait/pthread_cond_timedwait_4-2	TIMEOUT
+posix/pthread_cond_timedwait/pthread_cond_timedwait_4-2	PASS
 posix/pthread_cond_timedwait/pthread_cond_timedwait_4-3	FLAKY	threads under a stream of signals: such a test ends in a second or hangs with them asleep; cause unknown
 posix/pthread_cond_wait/pthread_cond_wait_1-1	PASS
 posix/pthread_cond_wait/pthread_cond_wait_2-1	PASS
-posix/pthread_cond_wait/pthread_cond_wait_2-2	TIMEOUT
+posix/pthread_cond_wait/pthread_cond_wait_2-2	PASS
 posix/pthread_cond_wait/pthread_cond_wait_2-3	PASS
 posix/pthread_cond_wait/pthread_cond_wait_3-1	PASS
 posix/pthread_cond_wait/pthread_cond_wait_4-1	FLAKY	threads under a stream of signals: such a test ends in a second or hangs with them asleep; cause unknown
@@ -777,11 +777,11 @@ posix/pthread_testcancel/pthread_testcancel_1-1	PASS
 posix/pthread_testcancel/pthread_testcancel_2-1	PASS
 posix/raise/raise_1-1	PASS
 posix/raise/raise_1-2	PASS
-posix/raise/raise_10000-1	SIGNAL	signal 1; Caught signal being tested!
+posix/raise/raise_10000-1	PASS
 posix/raise/raise_2-1	PASS
 posix/raise/raise_4-1	PASS
-posix/raise/raise_6-1	SIGNAL	signal 16
-posix/raise/raise_7-1	SIGNAL	signal 16
+posix/raise/raise_6-1	PASS
+posix/raise/raise_7-1	PASS
 posix/sched_get_priority_max/sched_get_priority_max_1-1	PASS
 posix/sched_get_priority_max/sched_get_priority_max_1-2	PASS
 posix/sched_get_priority_max/sched_get_priority_max_1-3	CONF	Does not support SS (SPORADIC SERVER)
@@ -881,7 +881,7 @@ posix/sem_open/sem_open_10-1	PASS
 posix/sem_open/sem_open_15-1	PASS
 posix/sem_open/sem_open_2-1	PASS
 posix/sem_open/sem_open_2-2	PASS
-posix/sem_open/sem_open_3-1	CONF	You don't have permission to change your UID.
+posix/sem_open/sem_open_3-1	PASS
 posix/sem_open/sem_open_4-1	PASS
 posix/sem_open/sem_open_5-1	PASS
 posix/sem_open/sem_open_6-1	PASS
@@ -905,8 +905,8 @@ posix/sem_timedwait/sem_timedwait_7-1	PASS
 posix/sem_timedwait/sem_timedwait_9-1	PASS
 posix/sem_unlink/sem_unlink_1-1	PASS
 posix/sem_unlink/sem_unlink_2-1	PASS
-posix/sem_unlink/sem_unlink_2-2	BROK
-posix/sem_unlink/sem_unlink_3-1	BROK
+posix/sem_unlink/sem_unlink_2-2	FAIL	Test ../../../conformance/interfaces/sem_unlink/2-2.c FAILED: Child 'exec' exited abnormally
+posix/sem_unlink/sem_unlink_3-1	PASS
 posix/sem_unlink/sem_unlink_4-1	FAIL	TEST FAILED: semaphore does exist
 posix/sem_unlink/sem_unlink_4-2	PASS
 posix/sem_unlink/sem_unlink_5-1	FAIL	Creation of the semaphore failed with error 36: Filename too long
@@ -937,12 +937,12 @@ posix/shm_open/shm_open_22-1	PASS
 posix/shm_open/shm_open_23-1	BROK	error at sem_open: No such file or directory
 posix/shm_open/shm_open_25-1	PASS
 posix/shm_open/shm_open_26-1	PASS
-posix/shm_open/shm_open_26-2	BROK	An error occurs when calling shm_open(): No such file or directory
+posix/shm_open/shm_open_26-2	PASS
 posix/shm_open/shm_open_28-1	PASS
 posix/shm_open/shm_open_28-2	PASS
 posix/shm_open/shm_open_28-3	PASS
-posix/shm_open/shm_open_32-1	CONF	You don't have permission to change your UID.
-posix/shm_open/shm_open_34-1	CONF	You don't have permission to change your UID.
+posix/shm_open/shm_open_32-1	FAIL	Testing with user 'bin' (uid: 1)
+posix/shm_open/shm_open_34-1	PASS
 posix/shm_open/shm_open_37-1	FAIL	Unexpected error: No such file or directory
 posix/shm_open/shm_open_38-1	PASS
 posix/shm_open/shm_open_39-1	PASS
@@ -958,8 +958,8 @@ posix/shm_unlink/shm_unlink_2-1	PASS
 posix/shm_unlink/shm_unlink_3-1	PASS
 posix/shm_unlink/shm_unlink_5-1	PASS
 posix/shm_unlink/shm_unlink_6-1	PASS
-posix/shm_unlink/shm_unlink_8-1	BROK	An error occurs when calling shm_open(): No such file or directory
-posix/shm_unlink/shm_unlink_9-1	BROK	An error occurs when calling shm_open(): No such file or directory
+posix/shm_unlink/shm_unlink_8-1	PASS
+posix/shm_unlink/shm_unlink_9-1	PASS
 posix/sigaction/sigaction_1-1	PASS
 posix/sigaction/sigaction_1-10	PASS
 posix/sigaction/sigaction_1-11	PASS
@@ -986,7 +986,7 @@ posix/sigaction/sigaction_1-6	PASS
 posix/sigaction/sigaction_1-7	PASS
 posix/sigaction/sigaction_1-8	PASS
 posix/sigaction/sigaction_1-9	PASS
-posix/sigaction/sigaction_10-1	BROK	Test FAILED
+posix/sigaction/sigaction_10-1	PASS
 posix/sigaction/sigaction_11-1	PASS
 posix/sigaction/sigaction_12-1	PASS
 posix/sigaction/sigaction_12-10	PASS
@@ -1276,7 +1276,7 @@ posix/sigaction/sigaction_28-6	PASS
 posix/sigaction/sigaction_28-7	PASS
 posix/sigaction/sigaction_28-8	PASS
 posix/sigaction/sigaction_28-9	PASS
-posix/sigaction/sigaction_29-1	BROK	Test ../../../conformance/interfaces/sigaction/29-1.c unresolved: got -1 (No error information) on line 168 (Failed to queue the signal)
+posix/sigaction/sigaction_29-1	PASS
 posix/sigaction/sigaction_3-1	PASS
 posix/sigaction/sigaction_3-10	PASS
 posix/sigaction/sigaction_3-11	PASS
@@ -1328,35 +1328,35 @@ posix/sigaction/sigaction_4-23	PASS
 posix/sigaction/sigaction_4-24	PASS
 posix/sigaction/sigaction_4-25	PASS
 posix/sigaction/sigaction_4-26	PASS
-posix/sigaction/sigaction_4-27	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-28	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-29	TIMEOUT	About to stop child
+posix/sigaction/sigaction_4-27	PASS
+posix/sigaction/sigaction_4-28	PASS
+posix/sigaction/sigaction_4-29	PASS
 posix/sigaction/sigaction_4-3	PASS
-posix/sigaction/sigaction_4-30	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-31	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-32	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-33	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-34	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-35	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-36	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-37	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-38	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-39	TIMEOUT	About to stop child
+posix/sigaction/sigaction_4-30	PASS
+posix/sigaction/sigaction_4-31	PASS
+posix/sigaction/sigaction_4-32	PASS
+posix/sigaction/sigaction_4-33	PASS
+posix/sigaction/sigaction_4-34	PASS
+posix/sigaction/sigaction_4-35	PASS
+posix/sigaction/sigaction_4-36	PASS
+posix/sigaction/sigaction_4-37	PASS
+posix/sigaction/sigaction_4-38	PASS
+posix/sigaction/sigaction_4-39	PASS
 posix/sigaction/sigaction_4-4	PASS
-posix/sigaction/sigaction_4-40	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-41	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-42	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-43	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-44	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-45	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-46	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-47	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-48	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-49	TIMEOUT	About to stop child
+posix/sigaction/sigaction_4-40	PASS
+posix/sigaction/sigaction_4-41	PASS
+posix/sigaction/sigaction_4-42	PASS
+posix/sigaction/sigaction_4-43	PASS
+posix/sigaction/sigaction_4-44	PASS
+posix/sigaction/sigaction_4-45	PASS
+posix/sigaction/sigaction_4-46	PASS
+posix/sigaction/sigaction_4-47	PASS
+posix/sigaction/sigaction_4-48	PASS
+posix/sigaction/sigaction_4-49	PASS
 posix/sigaction/sigaction_4-5	PASS
-posix/sigaction/sigaction_4-50	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-51	TIMEOUT	About to stop child
-posix/sigaction/sigaction_4-52	TIMEOUT	About to stop child
+posix/sigaction/sigaction_4-50	PASS
+posix/sigaction/sigaction_4-51	PASS
+posix/sigaction/sigaction_4-52	PASS
 posix/sigaction/sigaction_4-53	PASS
 posix/sigaction/sigaction_4-54	PASS
 posix/sigaction/sigaction_4-55	PASS
@@ -1725,7 +1725,7 @@ syscalls/clock_nanosleep03	CONF	tst_test.c:1475: TCONF: Aborting due to unsuitab
 syscalls/clock_nanosleep04	PASS
 syscalls/clock_settime01	PASS
 syscalls/clock_settime02	PASS
-syscalls/clock_settime03	BROK	clock_settime03.c:82: TBROK: Invalid sigwait(0x.., 0x..) return value -1
+syscalls/clock_settime03	PASS
 syscalls/clock_settime04	PASS
 syscalls/clone01	BROK	clone01.c:32: TBROK: wait(0x..) failed: ECHILD (10)
 syscalls/clone02	FAIL	clone02 2 TFAIL : clone02.c:140: clone() failed: TEST_ERRNO=ENOSYS(38): Function not implemented
@@ -1815,7 +1815,7 @@ syscalls/epoll_wait11	PASS
 syscalls/epoll_wait12	PASS
 syscalls/epoll_wait13	PASS
 syscalls/epoll_wait14	PASS
-syscalls/epoll_wait15	BROK	epoll_wait15.c:80: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/epoll_wait15	PASS
 syscalls/epoll_wait16	BROK	epoll_wait16.c:88: TBROK: Failed to open FILE '/proc/4/stat' for reading: ENOENT (2)
 syscalls/eventfd01	PASS
 syscalls/eventfd02	PASS
@@ -1930,8 +1930,8 @@ syscalls/fcntl13	PASS
 syscalls/fcntl13_64	PASS
 syscalls/fcntl14	BROK	fcntl14.c:117: TBROK: fcntl(3,F_SETLK,...) failed: EINVAL (22)
 syscalls/fcntl14_64	BROK	fcntl14.c:117: TBROK: fcntl(3,F_SETLK,...) failed: EINVAL (22)
-syscalls/fcntl15	BROK	fcntl15.c:155: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/fcntl15_64	BROK	fcntl15.c:155: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/fcntl15	FAIL	fcntl15.c:100: TFAIL: Failed to lock now unlocked region one: EAGAIN/EWOULDBLOCK (11)
+syscalls/fcntl15_64	FAIL	fcntl15.c:100: TFAIL: Failed to lock now unlocked region one: EAGAIN/EWOULDBLOCK (11)
 syscalls/fcntl16	PASS
 syscalls/fcntl16_64	PASS
 syscalls/fcntl17	BROK	fcntl17 1 TFAIL : fcntl17.c:429: Alarm expired, deadlock not detected
@@ -1984,8 +1984,8 @@ syscalls/fdatasync01	PASS
 syscalls/fdatasync02	FAIL	fdatasync02 2 TFAIL : fdatasync02.c:135: Unexpected results for file descriptor to a special file ; returned -1 (expected -1), errno 2 (expected 22)
 syscalls/fdatasync03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/fgetxattr01	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/fgetxattr02	BROK	fgetxattr02.c:211: TBROK: symlink(fgetxattr02symlinkfile,fgetxattr02symlink) failed: EPERM (1)
-syscalls/fgetxattr03	BROK	fgetxattr03.c:53: TBROK: fsetxattr(3, user.testkey, 0x.., 20, 1) failed: ENOSYS (38)
+syscalls/fgetxattr02	BROK	fgetxattr02.c:215: TBROK: mknod() failed: EPERM (1)
+syscalls/fgetxattr03	PASS
 syscalls/file_attr01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/file_attr02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/file_attr03	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -1993,19 +1993,19 @@ syscalls/file_attr04	CONF	fs.h:134: TCONF: syscall(469) __NR_file_setattr not su
 syscalls/file_attr05	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/finit_module01	CONF	tst_module.c:72: TCONF: Failed to find module 'finit_module.ko'
 syscalls/finit_module02	CONF	tst_module.c:72: TCONF: Failed to find module 'finit_module.ko'
-syscalls/flistxattr01	BROK	flistxattr01.c:71: TBROK: fsetxattr(3, security.ltptest1, 0x.., 4, 1) failed: ENOSYS (38)
-syscalls/flistxattr02	BROK	flistxattr02.c:75: TBROK: fsetxattr(3, security.ltptest, 0x.., 4, 1) failed: ENOSYS (38)
-syscalls/flistxattr03	BROK	flistxattr03.c:64: TBROK: fsetxattr(4, security.ltptest, 0x.., 4, 1) failed: ENOSYS (38)
+syscalls/flistxattr01	PASS
+syscalls/flistxattr02	PASS
+syscalls/flistxattr03	PASS
 syscalls/flock01	PASS
 syscalls/flock02	PASS
-syscalls/flock03	BROK	flock03.c:27: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/flock03	PASS
 syscalls/flock04	PASS
 syscalls/flock06	PASS
 syscalls/flock07	PASS
 syscalls/fmtmsg01	NOTBUILT	addseverity() is a glibc extension
 syscalls/fork01	PASS
 syscalls/fork03	PASS
-syscalls/fork04	BROK	fork04.c:63: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/fork04	PASS
 syscalls/fork05	CONF	tst_test.c:1429: TCONF: Test only supports Intel 32 bits
 syscalls/fork06	PASS
 syscalls/fork07	PASS
@@ -2052,7 +2052,7 @@ syscalls/futex_cmp_requeue01	BROK	futex_cmp_requeue01.c:103: TBROK: Failed to op
 syscalls/futex_cmp_requeue02	PASS
 syscalls/futex_cmp_requeue03	PASS
 syscalls/futex_wait01	PASS
-syscalls/futex_wait02	TIMEOUT	futex_wait02.c:40: TFAIL: futex_wake() failed: ENOENT (2)
+syscalls/futex_wait02	PASS
 syscalls/futex_wait03	PASS
 syscalls/futex_wait04	PASS
 syscalls/futex_wait05	PASS
@@ -2064,10 +2064,10 @@ syscalls/futex_waitv02	CONF	futex2test.h:42: TCONF: syscall(449) __NR_futex_wait
 syscalls/futex_waitv03	CONF	futex2test.h:42: TCONF: syscall(449) __NR_futex_waitv not supported on your arch
 syscalls/futex_wake01	PASS
 syscalls/futex_wake02	PASS
-syscalls/futex_wake03	TIMEOUT	futex_wake03.c:43: TFAIL: futex_wake() woken up 0 children, expected 1: SUCCESS (0)
+syscalls/futex_wake03	PASS
 syscalls/futex_wake04	CONF	tst_hugepage.c:34: TCONF: hugetlbfs is not supported
 syscalls/futex_wake05	PASS
-syscalls/futimesat01	FAIL	futimesat01 5 TFAIL : futimesat01.c:85: futimesat() failed: TEST_ERRNO=EBADF(9): Bad file descriptor
+syscalls/futimesat01	PASS
 syscalls/get_mempolicy01	CONF	tst_test.c:1429: TCONF: test requires libnuma development packages with LIBNUMA_API_VERSION >= 2
 syscalls/get_mempolicy02	CONF	tst_test.c:1429: TCONF: test requires libnuma development packages with LIBNUMA_API_VERSION >= 2
 syscalls/get_robust_list01	FAIL	get_robust_list01 3 TFAIL : get_robust_list01.c:144: get_robust_list failed unexpectedly: TEST_ERRNO=EPERM(1): Operation not permitted
@@ -2141,7 +2141,7 @@ syscalls/getsid01	PASS
 syscalls/getsid02	PASS
 syscalls/getsockname01	TIMEOUT
 syscalls/getsockopt01	TIMEOUT
-syscalls/getsockopt02	BROK	getsockopt02.c:35: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/getsockopt02	FAIL	getsockopt02.c:58: TFAIL: Error while getting socket option: ENOPROTOOPT (92)
 syscalls/gettid01	PASS
 syscalls/gettid02	PASS
 syscalls/gettimeofday01	FAIL	gettimeofday01.c:34: TFAIL: tst_syscall(__NR_gettimeofday, tc->tv, tc->tz) succeeded
@@ -2150,7 +2150,7 @@ syscalls/getuid01	PASS
 syscalls/getuid01_16	CONF	compat_tst_16.h:89: TCONF: 16-bit version of getuid() is not supported on your platform
 syscalls/getuid03	PASS
 syscalls/getuid03_16	CONF	compat_tst_16.h:89: TCONF: 16-bit version of getuid() is not supported on your platform
-syscalls/getxattr01	BROK	getxattr01.c:72: TBROK: setxattr(getxattr01testfile, user.testkey, 0x.., 20) failed: ENOSYS (38)
+syscalls/getxattr01	PASS
 syscalls/getxattr02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getxattr03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/getxattr04	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2292,8 +2292,8 @@ syscalls/lchown01_16	PASS
 syscalls/lchown02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/lchown02_16	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/leapsec01	BROK	leapsec01.c:87: TBROK: adjtimex: ENOSYS (38)
-syscalls/lgetxattr01	BROK	lgetxattr01.c:51: TBROK: symlink(testfile,symlink) failed: EPERM (1)
-syscalls/lgetxattr02	BROK	lgetxattr02.c:65: TBROK: symlink(testfile,symlink) failed: EPERM (1)
+syscalls/lgetxattr01	PASS
+syscalls/lgetxattr02	PASS
 syscalls/link02	PASS
 syscalls/link04	PASS
 syscalls/link05	PASS
@@ -2305,13 +2305,13 @@ syscalls/listmount01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/listmount02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/listmount03	BROK	listmount03.c:49: TBROK: chroot(/tmp/ltp/LTP_lis..) failed: ENOSYS (38)
 syscalls/listmount04	CONF	listmount04.c:171: TCONF: syscall(458) __NR_listmount not supported on your arch
-syscalls/listxattr01	BROK	listxattr01.c:68: TBROK: setxattr(testfile, security.ltptest1, 0x.., 4) failed: ENOSYS (38)
-syscalls/listxattr02	BROK	listxattr02.c:74: TBROK: setxattr(testfile, security.ltptest, 0x.., 4) failed: ENOSYS (38)
-syscalls/listxattr03	BROK	listxattr03.c:63: TBROK: setxattr(testfile2, security.ltptest, 0x.., 4) failed: ENOSYS (38)
+syscalls/listxattr01	PASS
+syscalls/listxattr02	PASS
+syscalls/listxattr03	PASS
 syscalls/listxattr04	CONF	tst_test.c:1429: TCONF: <sys/xattr.h> or <sys/acl.h> does not exist
-syscalls/llistxattr01	BROK	llistxattr01.c:73: TBROK: symlink(testfile,symlink) failed: EPERM (1)
-syscalls/llistxattr02	BROK	llistxattr02.c:74: TBROK: symlink(testfile,symlink) failed: EPERM (1)
-syscalls/llistxattr03	BROK	llistxattr03.c:63: TBROK: lsetxattr(testfile2, security.ltptest, 0x.., 4, 1) failed: ENOSYS (38)
+syscalls/llistxattr01	PASS
+syscalls/llistxattr02	PASS
+syscalls/llistxattr03	PASS
 syscalls/llseek01	BROK	llseek01.c:69: TBROK: setrlimit(1,0x..) failed: EPERM (1)
 syscalls/llseek02	PASS
 syscalls/llseek03	PASS
@@ -2374,8 +2374,8 @@ syscalls/mkdirat01	PASS
 syscalls/mkdirat02	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/mknod01	BROK	mknod01.c:40: TBROK: unlink(test_node) failed: ENOENT (2)
 syscalls/mknod02	PASS
-syscalls/mknod03	BROK	mknod03.c:53: TBROK: setreuid(4294967295, 65534) failed: EPERM (1)
-syscalls/mknod04	BROK	mknod04.c:55: TBROK: setreuid(4294967295, 65534) failed: EPERM (1)
+syscalls/mknod03	FAIL	mknod03.c:35: TFAIL: buf.st_gid (65534) != free_gid (4)
+syscalls/mknod04	FAIL	mknod04.c:37: TFAIL: buf.st_gid (65534) != free_gid (4)
 syscalls/mknod05	FAIL	mknod05.c:36: TFAIL: buf.st_gid (0) != free_gid (4)
 syscalls/mknod06	PASS
 syscalls/mknod07	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2453,7 +2453,7 @@ syscalls/mq_notify03	TIMEOUT	mq_notify03.c:53: TFAIL: mq_notify(m, &sev) failed:
 syscalls/mq_open01	BROK	mq_open01.c:148: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/mq_timedreceive01	PASS
 syscalls/mq_timedsend01	PASS
-syscalls/mq_unlink01	FAIL	mq_unlink01.c:88: TFAIL: seteuid failed: EPERM (1)
+syscalls/mq_unlink01	PASS
 syscalls/mremap01	FAIL	mremap01.c:98: TFAIL: mremap failed: EINVAL (22)
 syscalls/mremap02	PASS
 syscalls/mremap03	PASS
@@ -2539,7 +2539,7 @@ syscalls/openat201	CONF	openat2.h:53: TCONF: syscall(437) __NR_openat2 not suppo
 syscalls/openat202	CONF	openat2.h:53: TCONF: syscall(437) __NR_openat2 not supported on your arch
 syscalls/openat203	CONF	openat2.h:53: TCONF: syscall(437) __NR_openat2 not supported on your arch
 syscalls/pathconf01	PASS
-syscalls/pathconf02	BROK	pathconf02.c:77: TBROK: symlink(test_eloop1,test_eloop2) failed: EPERM (1)
+syscalls/pathconf02	FAIL	pathconf02.c:58: TFAIL: pathconf() fail with path prefix is not a directory invalid retval 8: SUCCESS (0)
 syscalls/pause01	PASS
 syscalls/pause02	PASS
 syscalls/perf_event_open01	CONF	perf_event_open01 1 TCONF : perf_event_open01.c:106: Kernel doesn't have perf_event support
@@ -2557,7 +2557,7 @@ syscalls/pidfd_send_signal01	CONF	pidfd.h:65: TCONF: syscall(424) __NR_pidfd_sen
 syscalls/pidfd_send_signal02	CONF	pidfd.h:65: TCONF: syscall(424) __NR_pidfd_send_signal not supported on your arch
 syscalls/pidfd_send_signal03	CONF	pidfd.h:65: TCONF: syscall(424) __NR_pidfd_send_signal not supported on your arch
 syscalls/pipe01	PASS
-syscalls/pipe02	BROK	pipe02.c:30: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/pipe02	PASS
 syscalls/pipe03	PASS
 syscalls/pipe04	PASS
 syscalls/pipe05	PASS
@@ -2568,7 +2568,7 @@ syscalls/pipe09	PASS
 syscalls/pipe10	PASS
 syscalls/pipe11	PASS
 syscalls/pipe12	BROK	pipe12.c:66: TBROK: ioctl(4,(0x541B),...) failed: ENOTTY (25)
-syscalls/pipe13	BROK	pipe13.c:77: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/pipe13	PASS
 syscalls/pipe14	PASS
 syscalls/pipe15	BROK	pipe15.c:53: TBROK: Failed to open FILE '/proc/sys/fs/pipe-user-pages-soft' for reading: ENOENT (2)
 syscalls/pipe2_01	PASS
@@ -2643,9 +2643,9 @@ syscalls/ptrace04	CONF	ptrace04 1 TCONF : ptrace04.c:103: test not supported for
 syscalls/ptrace05	BROK	ptrace05.c:65: TBROK: ptrace() failed: ENOSYS (38)
 syscalls/ptrace06	BROK	ptrace06.c:180: TBROK: ptrace() failed: ENOSYS (38)
 syscalls/ptrace07	BROK	ptrace07.c:116: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/ptrace08	TIMEOUT
+syscalls/ptrace08	BROK	ptrace08.c:81: TBROK: ptrace() failed: ENOSYS (38)
 syscalls/ptrace09	BROK	ptrace09.c:30: TBROK: ptrace() failed: ENOSYS (38)
-syscalls/ptrace10	TIMEOUT
+syscalls/ptrace10	BROK	ptrace10.c:47: TBROK: ptrace() failed: ENOSYS (38)
 syscalls/ptrace11	BROK	ptrace11.c:34: TBROK: waitpid(1,0,0) failed: ECHILD (10)
 syscalls/pwrite01	PASS
 syscalls/pwrite01_64	PASS
@@ -2699,8 +2699,8 @@ syscalls/recvmsg02	CONF	recvmsg02.c:57: TCONF: socket(10, 524290, 0) failed: EAF
 syscalls/recvmsg03	CONF	recvmsg03.c:38: TCONF: rds was not supported
 syscalls/remap_file_pages01	SIGNAL	signal 11
 syscalls/remap_file_pages02	CONF	remap_file_pages02.c:79: TCONF: syscall(216) __NR_remap_file_pages not supported on your arch
-syscalls/removexattr01	FAIL	removexattr01 1 TFAIL : removexattr01.c:80: setxattr() failed: errno=ENOSYS(38): Function not implemented
-syscalls/removexattr02	FAIL	removexattr02 1 TFAIL : removexattr02.c:99: removexattr() failed unexpectedly, expected ENODATA: TEST_ERRNO=ENOSYS(38): Function not implemented
+syscalls/removexattr01	PASS
+syscalls/removexattr02	PASS
 syscalls/rename01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/rename03	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/rename04	BROK	tst_device.c:450: TBROK: Failed to acquire device
@@ -2862,8 +2862,8 @@ syscalls/setitimer02	PASS
 syscalls/setns01	CONF	setns01.c:149: TCONF: syscall(308) __NR_setns not supported on your arch
 syscalls/setns02	CONF	setns02.c:154: TCONF: syscall(308) __NR_setns not supported on your arch
 syscalls/setpgid01	PASS
-syscalls/setpgid02	FAIL	setpgid02.c:52: TFAIL: setpgid(2, 3) expected ESRCH: EPERM (1)
-syscalls/setpgid03	BROK	setpgid03.c:41: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/setpgid02	PASS
+syscalls/setpgid03	PASS
 syscalls/setpgrp01	PASS
 syscalls/setpgrp02	PASS
 syscalls/setpriority01	BROK	setpriority01.c:125: TBROK: Useradd failed (127)
@@ -2935,7 +2935,7 @@ syscalls/setuid03_16	CONF	compat_tst_16.h:84: TCONF: 16-bit version of setuid() 
 syscalls/setuid04	PASS
 syscalls/setuid04_16	CONF	compat_tst_16.h:84: TCONF: 16-bit version of setuid() is not supported on your platform
 syscalls/setxattr01	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/setxattr02	BROK	setxattr02.c:192: TBROK: symlink(setxattr02testfile,setxattr02symlink) failed: EPERM (1)
+syscalls/setxattr02	BROK	setxattr02.c:194: TBROK: mknod() failed: EPERM (1)
 syscalls/setxattr03	BROK	setxattr03.c:139: TBROK: Set setxattr03immutable immutable failed: ENOTTY (25)
 syscalls/sgetmask01	CONF	sgetmask01 1 TCONF : sgetmask01.c:128: syscall(-1) __NR_ssetmask not supported on your arch
 syscalls/shmat01	PASS
@@ -2963,7 +2963,7 @@ syscalls/sigaction01	FAIL	sigaction01 1 TFAIL : sigaction01.c:125: SA_RESETHAND 
 syscalls/sigaction02	PASS
 syscalls/sigaltstack01	PASS
 syscalls/sigaltstack02	PASS
-syscalls/sighold02	BROK	sighold02.c:97: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/sighold02	PASS
 syscalls/signal01	PASS
 syscalls/signal02	PASS
 syscalls/signal03	PASS
@@ -2976,7 +2976,7 @@ syscalls/signalfd4_01	CONF	signalfd4_01 1 TCONF : signalfd4_01.c:139: syscall(28
 syscalls/signalfd4_02	CONF	signalfd4_02 1 TCONF : signalfd4_02.c:135: syscall(289) __NR_signalfd4 not supported on your arch
 syscalls/sigpending02	PASS
 syscalls/sigprocmask01	PASS
-syscalls/sigrelse01	CRASH	panicked at kernel/src/task/signal.rs:102:5:
+syscalls/sigrelse01	PASS
 syscalls/sigsuspend01	PASS
 syscalls/sigsuspend02	PASS
 syscalls/sigtimedwait01	TIMEOUT
@@ -3153,29 +3153,29 @@ syscalls/wait01	PASS
 syscalls/wait02	PASS
 syscalls/wait401	PASS
 syscalls/wait402	PASS
-syscalls/wait403	FAIL	wait403.c:29: TFAIL: wait4 fails with ESRCH expected ESRCH: ECHILD (10)
+syscalls/wait403	PASS
 syscalls/waitid01	PASS
 syscalls/waitid02	PASS
 syscalls/waitid03	PASS
-syscalls/waitid04	BROK	waitid04.c:24: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/waitid04	PASS
 syscalls/waitid05	PASS
 syscalls/waitid06	PASS
-syscalls/waitid07	BROK	waitid07.c:29: TFAIL: waitid(P_PID, pid_child, infop, WSTOPPED | WNOWAIT) failed: EINVAL (22)
-syscalls/waitid08	BROK	waitid08.c:31: TFAIL: waitid(P_PID, pid_child, infop, WSTOPPED) failed: EINVAL (22)
+syscalls/waitid07	PASS
+syscalls/waitid08	PASS
 syscalls/waitid09	PASS
 syscalls/waitid10	BROK	waitid10.c:51: TBROK: Failed to open FILE '/proc/sys/kernel/core_pattern' for reading: ENOENT (2)
 syscalls/waitid11	PASS
 syscalls/waitpid01	PASS
 syscalls/waitpid03	PASS
-syscalls/waitpid04	FAIL	waitpid04.c:30: TFAIL: waipid(-2147483648, NULL, 0x0) expected ESRCH: ECHILD (10)
-syscalls/waitpid06	BROK	waitpid_common.h:57: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/waitpid07	BROK	waitpid_common.h:57: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/waitpid08	BROK	waitpid_common.h:57: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/waitpid09	BROK	waitpid09.c:43: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/waitpid10	BROK	waitpid_common.h:57: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/waitpid11	BROK	waitpid_common.h:57: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/waitpid12	BROK	waitpid_common.h:57: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/waitpid13	BROK	waitpid_common.h:57: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/waitpid04	PASS
+syscalls/waitpid06	PASS
+syscalls/waitpid07	PASS
+syscalls/waitpid08	PASS
+syscalls/waitpid09	PASS
+syscalls/waitpid10	PASS
+syscalls/waitpid11	PASS
+syscalls/waitpid12	PASS
+syscalls/waitpid13	PASS
 syscalls/write01	PASS
 syscalls/write02	PASS
 syscalls/write03	PASS

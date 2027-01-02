@@ -198,6 +198,12 @@
 > [`architecture/wait-signals.md`](architecture/wait-signals.md). The kernel says who
 > sent a signal, whatever the sender claims.
 
+> **Stop and continue.** `wait4(WUNTRACED, WCONTINUED)` and `waitid(WSTOPPED,
+> WCONTINUED)` report children that stop and go on, `SIGCHLD` says which child and
+> what became of it, and a sleep that is stopped goes on afterwards.
+> `WaitChild` of `os.lazy.process.v1` is the same through Messenger:
+> [`architecture/wait-signals.md`](architecture/wait-signals.md).
+
 > **Copies inside the kernel.** `copy_file_range` (326) copies between regular
 > files and memfds, also of different filesystems, and `sendfile` takes files at
 > both ends and an offset; `CopyRange` of `os.lazy.vfs.v1` is the same through
@@ -346,6 +352,10 @@ the services follow; see [architecture/symlinks.md](architecture/symlinks.md).
 FIFOs (`mkfifo`) work on the same two filesystems; `mknod` of a device is
 `EPERM` for everybody, root included, because devices are reached through the
 services that own them: [architecture/fifos.md](architecture/fifos.md).
+Extended attributes (`setxattr` and its eleven siblings) are kept on them as
+well, with Linux's rules; access lists (`system.posix_acl_access`) are refused
+because nothing would enforce them:
+[architecture/xattrs.md](architecture/xattrs.md).
 
 Real, effective and saved ids work as on Linux for a program that has the
 capability to change them, except that `execve` keeps only the effective one; see

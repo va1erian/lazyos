@@ -117,6 +117,7 @@ a program, a process or a socket, followed to the VFS.
 | `open`/`openat`/`creat` of any path | label never consulted | gated by path (VFS) |
 | `stat`/`lstat`/`fstatat`/`statx`/`access`/`faccessat`/`statfs`/`readlink` | same | gated (`Stat`; `access(R_OK)` is `Read`) |
 | `mkdir`/`rmdir`/`unlink`/`rename*`/`truncate`/`chmod`/`chown`/`utime*` | same | gated (`Write` on the parent or the node) |
+| `getxattr`, `setxattr`, `listxattr`, `removexattr` and their `l`/`f` forms, `os.lazy.vfs.v1` `GetAttribute` and the like | `ENOSYS` | gated: `Read` on the node to read or list, `Write` to change, by descriptor too ([xattrs.md](xattrs.md)) |
 | `link`/`linkat` (#871) | `EPERM` (no filesystem held links) | gated: `Write` on the new name's parent, and `Write` on the existing name, so a link never reaches through a granted path what the old one refuses |
 | `symlink`, `os.lazy.vfs.v1` `Symlink` | the VFS rules | `EPERM`: a user's unconfined programs would follow a link left in the sandbox's directory ([symlinks.md](symlinks.md), rule 5) |
 | following a link | the resolver in front of the VFS | gated twice: `Read` on the link, then the operation's own access on the path it leads to |

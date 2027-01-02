@@ -1,6 +1,6 @@
 //! The [`Filesystem`] trait mounted filesystems implement.
 
-use super::{DirEntry, FsError, Id, Meta, NodeId, SetAttr, StatFs};
+use super::{DirEntry, FsError, Id, Meta, NodeId, SetAttr, StatFs, XattrMode};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -148,6 +148,40 @@ pub trait Filesystem: Send + Sync {
     /// default answers [`FsError::NotSupported`]; FAT answers
     /// [`FsError::ReadOnly`], and ext2, ramfs and the overlay implement it.
     fn setattr(&self, _path: &str, _attr: &SetAttr) -> Result<Meta, FsError> {
+        Err(FsError::NotSupported)
+    }
+
+    /// The value of the extended attribute `name` of the node at `path`
+    /// ([`FsError::NoAttribute`] without one). The VFS has decided that the
+    /// caller may have it (`vfs/xattr.rs`), here and below. The default is a
+    /// filesystem that keeps none.
+    fn get_xattr(&self, path: &str, name: &str) -> Result<Vec<u8>, FsError> {
+        let _ = (path, name);
+        Err(FsError::NotSupported)
+    }
+
+    /// The names of the node's extended attributes, every namespace's.
+    fn list_xattrs(&self, path: &str) -> Result<Vec<String>, FsError> {
+        let _ = path;
+        Ok(Vec::new())
+    }
+
+    /// Give the node the extended attribute `name`, moving its `ctime`; on
+    /// failure its attributes are as they were.
+    fn set_xattr(
+        &self,
+        path: &str,
+        name: &str,
+        value: &[u8],
+        mode: XattrMode,
+    ) -> Result<(), FsError> {
+        let _ = (path, name, value, mode);
+        Err(FsError::NotSupported)
+    }
+
+    /// Take the extended attribute `name` from the node.
+    fn remove_xattr(&self, path: &str, name: &str) -> Result<(), FsError> {
+        let _ = (path, name);
         Err(FsError::NotSupported)
     }
 

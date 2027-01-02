@@ -24,6 +24,8 @@ pub const ENXIO: i64 = 6;
 pub const E2BIG: i64 = 7;
 /// Bad descriptor.
 pub const EBADF: i64 = 9;
+/// No such child.
+pub const ECHILD: i64 = 10;
 /// Try again later.
 pub const EAGAIN: i64 = 11;
 /// Out of memory or quota.
@@ -62,6 +64,8 @@ pub const ENOSYS: i64 = 38;
 pub const ENOMSG: i64 = 42;
 /// The object was removed during the call.
 pub const EIDRM: i64 = 43;
+/// There is no extended attribute of that name.
+pub const ENODATA: i64 = 61;
 /// A malformed message.
 pub const EBADMSG: i64 = 74;
 /// `recv` discarded the message it took off the queue (too big for the

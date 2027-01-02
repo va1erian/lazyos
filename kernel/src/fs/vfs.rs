@@ -78,6 +78,7 @@ mod path;
 mod setattr;
 mod table;
 mod walkcache;
+mod xattr;
 #[cfg(lazyos_tests)]
 pub use walkcache::CACHED_WALKS;
 #[cfg(lazyos_tests)]
@@ -103,6 +104,7 @@ pub use path::Path;
 #[cfg_attr(not(lazyos_tests), allow(unused_imports))] // the rules, for unit tests
 pub use setattr::authorize;
 pub use table::calls_in_flight;
+pub use xattr::{without_node, Reach, XattrMode, XATTR_NAME_MAX, XATTR_VALUE_MAX};
 
 use crate::fs::waits;
 use crate::task::relax::YieldMutex;

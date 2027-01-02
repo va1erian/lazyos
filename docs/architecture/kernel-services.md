@@ -2,7 +2,8 @@
 
 **What it is.** A few Messenger interfaces answered by the kernel, inside the
 caller's own call, instead of by a service task: `os.lazy.vfs.v1` (files by path:
-symbolic links and what goes with them, [FIFOs](fifos.md), and
+symbolic links and what goes with them, [FIFOs](fifos.md),
+[extended attributes](xattrs.md) and
 [copies from file to file](filesystem.md)),
 `os.lazy.identity.v1` (the caller's own ids, [identity.md](identity.md)),
 `os.lazy.process.v1` (the processes of the system, [procfs.md](procfs.md)),
@@ -31,11 +32,12 @@ memory, queues and semaphores by number, [sysv-ipc.md](sysv-ipc.md)) and
 | `kernel/src/ipc/kernel_services/mqueue.rs`, `idl/mqueue.midl` | POSIX message queues: one `ipc::mqueue` call each |
 | `kernel/src/ipc/kernel_services/sysvipc.rs`, `idl/sysvipc.midl` | System V IPC: one `ipc::sysv` call each |
 | `kernel/src/ipc/kernel_services/signal.rs`, `idl/signal.midl` | Sending, holding back and taking signals: one `task::signal` call each |
+| `kernel/src/ipc/kernel_services/vfs/xattr.rs` | The extended-attribute methods: one `fs::abi_*_xattr` call each |
 | `kernel/src/ipc/kernel_services/vfs/copy.rs` | `CopyRange`: one `fs::copy` call |
 | `kernel/src/ipc/kernel_services/fswatch.rs`, `idl/fswatch.midl` | File watches: a descriptor in the caller's own table, and one `fs::watch` call each |
 | `kernel/src/ipc/channels/served.rs` | A channel whose far side is a kernel function |
 | `kernel/src/tests/ipc_channel_suite/served.rs` | The channel's tests and soak |
-| `kernel/src/tests/ext2_suite/data_fds/{symlinks,fifos}/service.rs` | The interface's tests |
+| `kernel/src/tests/ext2_suite/data_fds/{symlinks,fifos,xattrs}/service.rs` | The interface's tests |
 
 ## Why not a service
 

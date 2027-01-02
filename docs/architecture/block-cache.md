@@ -209,7 +209,8 @@ reaches the disk, so the subset is widened by its dependencies:
   (all unowned dirty ones for `fsync`, the touched ones for a barrier) can name
   files other operations made a moment ago. Every inode the disk has none of
   yet is therefore written first, in a state that stands alone: a regular file
-  is empty there until its own data is written (`cache/fresh.rs`). Without
+  is empty there until its own data is written, and no new inode has its
+  extended attributes there yet (`cache/fresh.rs`). Without
   this, a machine switched off within 5 s of making a file could come back to a
   name whose inode was never written, which nothing could open, write or
   replace until the image was rebuilt (`logd` and `pkgd` then kept nothing in

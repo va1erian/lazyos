@@ -163,7 +163,11 @@ impl Ext2 {
         // reused.
         if self.inode_allocated(ino)? {
             self.release_orphan_blocks(child)?;
+            let attributes = self.detach_attributes(child);
             self.clear_orphan_inode(ino, child)?;
+            if self.attribute_sharers(attributes) > Some(1) {
+                self.drop_attributes(attributes)?;
+            }
             self.release_inode(ino, false)?;
             self.barrier()?;
         }
@@ -180,6 +184,13 @@ impl Ext2 {
             if root != 0 {
                 self.release_tree(root, slot_depth(slot), &mut budget)?;
             }
+        }
+        // The block of its extended attributes too, unless another inode
+        // shares it: giving up a share cannot be done twice, so that waits
+        // until the pointer is gone ([`Ext2::discard_orphan`]).
+        let attributes = le32(inode, INO_FILE_ACL);
+        if self.attribute_sharers(attributes) == Some(1) && self.block_allocated(attributes)? {
+            self.release_block(attributes)?;
         }
         Ok(())
     }

@@ -20,6 +20,7 @@ use spin::Mutex;
 
 use super::vfs::{
     DirEntry, FileKind, Filesystem, FsError, Id, Meta, NamesLock, NodeId, SetAttr, StatFs,
+    XattrMode,
 };
 
 mod capacity;
@@ -29,6 +30,7 @@ mod node;
 mod nodeio;
 mod slack;
 mod space;
+mod xattr;
 
 use node::Node;
 use space::Owners;
@@ -49,8 +51,8 @@ pub const DEFAULT_MAX_NODES: usize = 4096;
 struct Inner {
     next_ino: u64,
     nodes: BTreeMap<u64, Node>,
-    /// Sum of every file's `data.capacity()` (the heap it holds, see
-    /// `space::resize_file`), so the overlay can enforce a byte cap
+    /// Sum of every node's [`Node::held`] (the heap of its contents, see
+    /// `space::resize_file`, and attributes), so the overlay can enforce a byte cap
     /// without walking the tree.
     bytes: usize,
     /// Number of live nodes (including the root), for the overlay's node cap.
@@ -305,6 +307,28 @@ impl Filesystem for RamFs {
         let node = Self::node_mut(&mut inner, ino);
         node.set_attr(attr);
         Ok(node.meta(ino))
+    }
+
+    fn get_xattr(&self, path: &str, name: &str) -> Result<Vec<u8>, FsError> {
+        self.attribute(path, name)
+    }
+
+    fn list_xattrs(&self, path: &str) -> Result<Vec<String>, FsError> {
+        self.attribute_names(path)
+    }
+
+    fn set_xattr(
+        &self,
+        path: &str,
+        name: &str,
+        value: &[u8],
+        mode: XattrMode,
+    ) -> Result<(), FsError> {
+        self.set_attribute(path, name, value, mode)
+    }
+
+    fn remove_xattr(&self, path: &str, name: &str) -> Result<(), FsError> {
+        self.remove_attribute(path, name)
     }
 
     fn create(&self, path: &str, mode: u16, owner: Id) -> Result<Meta, FsError> {

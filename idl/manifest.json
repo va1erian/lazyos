@@ -2550,6 +2550,12 @@
         "retry": "safe"
       },
       {
+        "name": "WaitChild",
+        "id": 1269541526,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
         "name": "System",
         "id": 254903484,
         "oneway": false,
@@ -3335,6 +3341,32 @@
       {
         "name": "CopyRange",
         "id": 660551401,
+        "oneway": false,
+        "deadline_ms": 30000
+      },
+      {
+        "name": "GetAttribute",
+        "id": 1900852173,
+        "oneway": false,
+        "deadline_ms": 30000,
+        "retry": "safe"
+      },
+      {
+        "name": "ListAttributes",
+        "id": 655106488,
+        "oneway": false,
+        "deadline_ms": 30000,
+        "retry": "safe"
+      },
+      {
+        "name": "SetAttribute",
+        "id": 327499049,
+        "oneway": false,
+        "deadline_ms": 30000
+      },
+      {
+        "name": "RemoveAttribute",
+        "id": 263411143,
         "oneway": false,
         "deadline_ms": 30000
       }

@@ -51,6 +51,7 @@ const ENAMETOOLONG: i64 = 36;
 const ENOSYS: i64 = 38;
 const ENOTEMPTY: i64 = 39;
 const ELOOP: i64 = 40;
+const ENODATA: i64 = 61;
 
 /// Longest path a native fs syscall reads from user memory.
 const PATH_MAX: usize = 1024;
@@ -84,6 +85,7 @@ pub(crate) fn errno_of(error: FsError) -> i64 {
         FsError::TooManyLinks => EMLINK,
         FsError::CrossDevice => EXDEV,
         FsError::Loop => ELOOP,
+        FsError::NoAttribute => ENODATA,
     }
 }
 

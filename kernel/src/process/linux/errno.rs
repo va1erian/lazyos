@@ -54,6 +54,7 @@ pub(super) const EMLINK: u64 = 31;
 pub(super) const EXDEV: u64 = 18;
 pub(super) const ENAMETOOLONG: u64 = 36;
 pub(super) const ENOTEMPTY: u64 = 39;
+pub(super) const ENODATA: u64 = 61;
 pub(super) const EOPNOTSUPP: u64 = 95;
 pub(super) const ETOOMANYREFS: u64 = 109;
 
@@ -81,5 +82,6 @@ pub(super) fn fs_err(error: FsError) -> u64 {
         FsError::TooManyLinks => EMLINK,
         FsError::CrossDevice => EXDEV,
         FsError::Loop => ELOOP,
+        FsError::NoAttribute => ENODATA,
     })
 }

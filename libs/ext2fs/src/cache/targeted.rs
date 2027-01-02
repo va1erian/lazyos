@@ -56,6 +56,8 @@ struct Patch {
     /// The block's first inode, and the bytes an entry takes.
     first: u32,
     entry: usize,
+    /// Sectors in a block, as `i_blocks` counts.
+    block_sectors: u32,
     /// Entries written as the cache has them.
     wanted: Vec<u32>,
     /// Entries that may be dead on the disk, written as [`standalone`].
@@ -77,7 +79,7 @@ impl Patch {
             // One that is alive on the disk has been written after all.
             if is_dead(&image[slot.clone()]) {
                 image[slot.clone()].copy_from_slice(&cached[slot.clone()]);
-                standalone(&mut image[slot]);
+                standalone(&mut image[slot], self.block_sectors);
             }
         }
     }
@@ -224,6 +226,7 @@ impl BlockCache {
         Patch {
             first: range.start,
             entry: self.roles.inode_size as usize,
+            block_sectors: self.sectors_per_block as u32,
             wanted: wanted
                 .iter()
                 .copied()

@@ -90,7 +90,7 @@ pub fn ppid() -> usize {
 }
 
 /// Whether the current task has any children (the harness; `wait4` uses
-/// [`has_child_filtered`]).
+/// [`super::jobs::has_child`]).
 #[allow(dead_code)]
 pub fn has_children() -> bool {
     let tasks = TASKS.lock();
@@ -342,7 +342,7 @@ pub enum ChildFilter {
 }
 
 impl ChildFilter {
-    fn accepts(self, slot: usize, task: &Task) -> bool {
+    pub(super) fn accepts(self, slot: usize, task: &Task) -> bool {
         match self {
             ChildFilter::Any => true,
             ChildFilter::Pid(pid) => slot == pid,
@@ -376,18 +376,6 @@ pub fn peek_child_filtered(filter: ChildFilter) -> Option<(usize, u64, u8)> {
                 && filter.accepts(index, task))
             .then_some((index, task.exit_status, task.linux.term_signal))
         })
-}
-
-/// Whether the caller has any child (finished or not) that `filter` accepts:
-/// `wait4` answers `ECHILD` otherwise.
-pub fn has_child_filtered(filter: ChildFilter) -> bool {
-    let me = current();
-    let tasks = TASKS.lock();
-    tasks.iter().enumerate().any(|(slot, task)| {
-        task.as_ref().is_some_and(|task| {
-            slot != me && super::family::is_child_of(&tasks, me, task) && filter.accepts(slot, task)
-        })
-    })
 }
 
 /// [`reap_child`] restricted to the child in `slot`: `None` while it still

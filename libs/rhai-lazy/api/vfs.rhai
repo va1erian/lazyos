@@ -146,6 +146,52 @@ fn copy_range(source, source_at, target, target_at, length) {
     msg::connect("os.lazy.vfs.v1").invoke("CopyRange", [source, source_at, target, target_at, length])
 }
 
+/// `GetAttribute(path: String, name: String, follow: Bool, offset: U32) -> (value: Bytes, length: U32)`
+///
+/// The value of the extended attribute `name` of `path`
+/// (`docs/architecture/xattrs.md`), of a link in the last place itself
+/// unless `follow` is set. `ENODATA` when it has none of that name or the
+/// caller may not know; `ENOTSUP` for a name that does not begin with
+/// `user.`, `trusted.` or `security.`, and on a filesystem without
+/// attributes. A `user.` one needs read permission to the file. `length` is
+/// the whole value's; `value` is its bytes from `offset`, 16 KiB at most.
+/// A longer one (ext2 holds none) is read in parts, and somebody may change
+/// it between two of them.
+fn get_attribute(path, name, follow, offset) {
+    msg::connect("os.lazy.vfs.v1").invoke("GetAttribute", [path, name, follow, offset])
+}
+
+/// `ListAttributes(path: String, follow: Bool, after: String) -> (names: Array<String>)`
+///
+/// The first names after `after`, in byte order, of the extended
+/// attributes of `path`; an empty `after` starts from the first of all. One
+/// answer holds 16 KiB of names, so ask again with the last one it has until
+/// an answer is empty. Those of `trusted.` are left out for everybody but
+/// root.
+fn list_attributes(path, follow, after) {
+    msg::connect("os.lazy.vfs.v1").invoke("ListAttributes", [path, follow, after])
+}
+
+/// `SetAttribute(path: String, name: String, value: Bytes, mode: AttributeMode, follow: Bool) -> ()`
+///
+/// Give `path` the extended attribute `name` with `value` (64 KiB at most,
+/// `E2BIG` above that), as the `AttributeMode` says. `EPERM` for a `user.`
+/// one of anything but a file or a directory, which also needs write
+/// permission, and for any other one from everybody but root. `ENOSPC` when
+/// the attributes of a file would outgrow what its filesystem keeps: on
+/// ext2, a block for all of them together.
+fn set_attribute(path, name, value, mode, follow) {
+    msg::connect("os.lazy.vfs.v1").invoke("SetAttribute", [path, name, value, mode, follow])
+}
+
+/// `RemoveAttribute(path: String, name: String, follow: Bool) -> ()`
+///
+/// Take the extended attribute `name` from `path`. The rules are
+/// `SetAttribute`'s; `ENODATA` when it has none of that name.
+fn remove_attribute(path, name, follow) {
+    msg::connect("os.lazy.vfs.v1").invoke("RemoveAttribute", [path, name, follow])
+}
+
 /// A `NodeInfo` with every field at its zero value.
 ///
 /// What a name refers to.
@@ -172,3 +218,12 @@ export const FIFO_ACCESS_READ = "Read";
 export const FIFO_ACCESS_WRITE = "Write";
 
 export const FIFO_ACCESS_BOTH = "Both";
+
+// The variants of `AttributeMode`, in wire order.
+export const ATTRIBUTE_MODE = ["Any", "Create", "Replace"];
+
+export const ATTRIBUTE_MODE_ANY = "Any";
+
+export const ATTRIBUTE_MODE_CREATE = "Create";
+
+export const ATTRIBUTE_MODE_REPLACE = "Replace";

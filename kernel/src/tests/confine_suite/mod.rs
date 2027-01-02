@@ -27,6 +27,7 @@ use crate::ipc::credentials::{self, Cred};
 use crate::ipc::{audit, confine, labels};
 use alloc::sync::Arc;
 
+mod attributes;
 mod entry;
 mod files;
 mod links;
@@ -351,6 +352,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("confine_message_queues", links::message_queues),
     ("confine_sysv_ipc", sysv::objects),
     ("confine_file_watches", links::file_watches),
+    ("confine_attributes", attributes::attributes),
     ("confine_execve_and_native_programs", entry::execve_refused),
     ("confine_native_filesystem_calls", entry::native_calls),
     (

@@ -171,6 +171,7 @@ mod vfsfd;
 mod wait;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod wasi;
+mod xattr;
 
 pub use elf::{load_image, nul_terminated};
 #[cfg(lazyos_tests)]
@@ -342,6 +343,13 @@ extern "C" fn linux_dispatch(nr: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u6
 #[cfg(lazyos_tests)]
 pub fn restartable_for_test(nr: u64) -> bool {
     abi::restartable(nr)
+}
+
+/// A call without the signal delivery that ends it, which needs a user frame
+/// (suite only).
+#[cfg(lazyos_tests)]
+pub fn undelivered_for_test(nr: u64, args: [u64; 6]) -> u64 {
+    abi::dispatch(nr, args)
 }
 
 /// An absolute `CLOCK_REALTIME` sleep without the signal delivery that ends a

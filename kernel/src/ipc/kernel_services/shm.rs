@@ -18,7 +18,7 @@ use libmessenger::ParcelView;
 use messenger_generated::os_lazy_shm_v1 as wire;
 
 use super::vfs::{caller, fault};
-use super::{encode, Request};
+use super::{encode, first_names, Request};
 use crate::fs;
 use crate::fs::hidden::is_reserved;
 use crate::fs::openfile::OpenFile;
@@ -32,11 +32,7 @@ pub const INTERFACE: u64 = wire::INTERFACE_ID;
 
 /// Most bytes one `Read` or `Write` moves: what fits the reply buffer of every
 /// client library.
-pub const TRANSFER_MAX: usize = 16 * 1024;
-/// Most bytes the names of one `List` answer take, each counted with
-/// [`NAME_COST`] for what goes around it.
-const LIST_BYTES: usize = TRANSFER_MAX;
-const NAME_COST: usize = 16;
+pub const TRANSFER_MAX: usize = super::PART_MAX;
 /// Longest object name, as for any file.
 const NAME_MAX: usize = 255;
 
@@ -62,23 +58,14 @@ impl wire::Server for Objects {
     fn list(&mut self, _cx: &Caller, after: String) -> Result<Vec<String>, Fault> {
         let entries = fs::abi_readdir(caller()?, fhs::mount::SHM).map_err(fault)?;
         poll_point();
-        let mut names: Vec<String> = entries
+        let names: Vec<String> = entries
             .into_iter()
             .filter(|entry| entry.kind == FileKind::File && entry.name > after)
             .map(|entry| entry.name)
             .filter(|name| !is_reserved(name))
             .collect();
-        names.sort_unstable();
         poll_point();
-        let mut room = LIST_BYTES;
-        let fits = names.iter().take_while(|name| {
-            let cost = name.len() + NAME_COST;
-            let fits = cost <= room;
-            room = room.saturating_sub(cost);
-            fits
-        });
-        names.truncate(fits.count());
-        Ok(names)
+        Ok(first_names(names))
     }
 
     fn stat(&mut self, _cx: &Caller, name: String) -> Result<wire::ObjectInfo, Fault> {

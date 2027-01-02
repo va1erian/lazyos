@@ -845,14 +845,17 @@ The processes of the system, and what the system says about itself
 | `describe_thread(pid, tid)` | `DescribeThread(pid: U32, tid: U32) -> (info: ProcessInfo)` | Thread `tid` of process `pid` (0: the caller's own). `ESRCH` when there is |
 | `get_scheduling(tid)` | `GetScheduling(tid: U32) -> (scheduling: Scheduling)` | How thread `tid` (0: the caller) is scheduled. `ESRCH` when there is none. |
 | `set_scheduling(tid, scheduling)` | `SetScheduling(tid: U32, scheduling: Scheduling) -> ()` | Change it. Of another process, to make the thread more important than it |
+| `wait_child(pid, changes, keep, wait_ms)` | `WaitChild(pid: U32, changes: Bool, keep: Bool, wait_ms: U32) -> (news: ChildNews)` | What became of child `pid` of the calling program (0: any of its children). |
 | `system()` | `System() -> (info: SystemInfo)` | What the system says about itself. |
 | `new_owner_ids()` | struct `OwnerIds` | a `OwnerIds` at its zero value |
 | `new_process_info()` | struct `ProcessInfo` | a `ProcessInfo` at its zero value |
 | `new_system_info()` | struct `SystemInfo` | a `SystemInfo` at its zero value |
 | `new_scheduling()` | struct `Scheduling` | a `Scheduling` at its zero value |
+| `new_child_news()` | struct `ChildNews` | a `ChildNews` at its zero value |
 
 - `RUN_STATE` = the `RunState` variants; `RUN_STATE_RUNNING`, `RUN_STATE_SLEEPING`, `RUN_STATE_DISK_WAIT`, `RUN_STATE_STOPPED`, `RUN_STATE_ZOMBIE`
 - `SCHED_POLICY` = the `SchedPolicy` variants; `SCHED_POLICY_OTHER`, `SCHED_POLICY_BATCH`, `SCHED_POLICY_IDLE`
+- `CHILD_CHANGE` = the `ChildChange` variants; `CHILD_CHANGE_EXITED`, `CHILD_CHANGE_KILLED`, `CHILD_CHANGE_STOPPED`, `CHILD_CHANGE_CONTINUED`
 
 ## `sys::messenger_registry`
 
@@ -1102,10 +1105,15 @@ Files by path, for what the native file calls do not cover
 | `write_fifo(fd, data)` | `WriteFifo(fd: U32, data: Bytes) -> ()` | Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO in |
 | `close_fifo(fd)` | `CloseFifo(fd: U32) -> ()` | Close a FIFO in the caller's descriptor table, however it was opened. |
 | `copy_range(source, source_at, target, target_at, length)` | `CopyRange(source: String, source_at: U64, target: String, target_at: U64, length: U64) -> (copied: U64)` | Copy `length` bytes at `source_at` of the file `source` to `target_at` of |
+| `get_attribute(path, name, follow, offset)` | `GetAttribute(path: String, name: String, follow: Bool, offset: U32) -> (value: Bytes, length: U32)` | The value of the extended attribute `name` of `path` |
+| `list_attributes(path, follow, after)` | `ListAttributes(path: String, follow: Bool, after: String) -> (names: Array<String>)` | The first names after `after`, in byte order, of the extended |
+| `set_attribute(path, name, value, mode, follow)` | `SetAttribute(path: String, name: String, value: Bytes, mode: AttributeMode, follow: Bool) -> ()` | Give `path` the extended attribute `name` with `value` (64 KiB at most, |
+| `remove_attribute(path, name, follow)` | `RemoveAttribute(path: String, name: String, follow: Bool) -> ()` | Take the extended attribute `name` from `path`. The rules are |
 | `new_node_info()` | struct `NodeInfo` | a `NodeInfo` at its zero value |
 
 - `NODE_KIND` = the `NodeKind` variants; `NODE_KIND_FILE`, `NODE_KIND_DIRECTORY`, `NODE_KIND_SYMLINK`, `NODE_KIND_FIFO`
 - `FIFO_ACCESS` = the `FifoAccess` variants; `FIFO_ACCESS_READ`, `FIFO_ACCESS_WRITE`, `FIFO_ACCESS_BOTH`
+- `ATTRIBUTE_MODE` = the `AttributeMode` variants; `ATTRIBUTE_MODE_ANY`, `ATTRIBUTE_MODE_CREATE`, `ATTRIBUTE_MODE_REPLACE`
 
 ## `sys::webd_view`
 

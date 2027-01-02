@@ -17,6 +17,7 @@
 //! * [`sysvipc`]: `os.lazy.sysvipc.v1`, the System V IPC objects by number.
 //! * [`vfs`]: `os.lazy.vfs.v1`, files by path.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use libmessenger::server::{Caller, Incoming};
@@ -110,6 +111,28 @@ impl Incoming for Request<'_> {
     ) -> Result<T, libmessenger::Error> {
         decoder(self.0.body(), &[])
     }
+}
+
+/// Most bytes of data in one answer: with what goes around them they fit the
+/// reply buffer of every client library (`channels/served.rs`).
+const PART_MAX: usize = 16 * 1024;
+
+/// The first of `names` in byte order, as many as one answer holds. The caller
+/// asks again for what comes after the last of them.
+fn first_names(mut names: Vec<String>) -> Vec<String> {
+    /// What goes around a name in a parcel, at most.
+    const NAME_COST: usize = 16;
+    names.sort_unstable();
+    crate::latency::window::poll_point();
+    let mut room = PART_MAX;
+    let fits = names.iter().take_while(|name| {
+        let cost = name.len() + NAME_COST;
+        let fits = cost <= room;
+        room = room.saturating_sub(cost);
+        fits
+    });
+    names.truncate(fits.count());
+    names
 }
 
 /// The bytes of a reply; `fallback` (a reply that surely encodes) when the
