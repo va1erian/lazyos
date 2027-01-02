@@ -30,6 +30,8 @@ mod dethread;
 mod dethread_live;
 mod group_end;
 mod hardening;
+mod jobs;
+mod jobs_sleep;
 mod kill_parked;
 mod killwatch;
 mod linux_abi;
@@ -277,4 +279,31 @@ pub(super) const CASES: &[(&str, Test)] = &[
         queued_threads::across_exec,
     ),
     ("task_signal_queued_soak", queued::soak),
+    ("task_signal_jobs_told_once", jobs::told_once),
+    ("task_signal_jobs_told_of_an_end", jobs::told_of_an_end),
+    ("task_signal_jobs_unwanted_signal", jobs::unwanted_signal),
+    (
+        "task_signal_jobs_with_its_last_thread",
+        jobs::with_its_last_thread,
+    ),
+    (
+        "task_signal_jobs_not_while_it_dies",
+        jobs::not_while_it_dies,
+    ),
+    (
+        "task_signal_jobs_killed_before_it_stops",
+        jobs::killed_before_it_stops,
+    ),
+    (
+        "task_signal_jobs_killed_while_it_stops",
+        jobs::killed_while_it_stops,
+    ),
+    (
+        "task_signal_jobs_told_by_the_next_tick",
+        jobs::told_by_the_next_tick,
+    ),
+    ("task_signal_jobs_refusals", jobs::refusals),
+    ("task_signal_jobs_sleeps_go_on", jobs_sleep::sleeps_go_on),
+    ("task_signal_jobs_service", jobs::service),
+    ("task_signal_jobs_soak", jobs::soak),
 ];

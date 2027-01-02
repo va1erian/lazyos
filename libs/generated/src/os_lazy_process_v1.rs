@@ -45,6 +45,15 @@ pub const SCHED_POLICY_BATCH: u32 = 1;
 /// `SchedPolicy::Idle` wire value.
 pub const SCHED_POLICY_IDLE: u32 = 2;
 
+/// `ChildChange::Exited` wire value.
+pub const CHILD_CHANGE_EXITED: u32 = 0;
+/// `ChildChange::Killed` wire value.
+pub const CHILD_CHANGE_KILLED: u32 = 1;
+/// `ChildChange::Stopped` wire value.
+pub const CHILD_CHANGE_STOPPED: u32 = 2;
+/// `ChildChange::Continued` wire value.
+pub const CHILD_CHANGE_CONTINUED: u32 = 3;
+
 /// The three ids of a user or a group (`docs/architecture/identity.md`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OwnerIds {
@@ -283,6 +292,46 @@ pub fn decode_scheduling(body: &[u8]) -> Result<Scheduling, Error> {
     Ok(out)
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChildNews {
+    pub pid: u32,
+    pub user: u32,
+    pub change: u32,
+    pub value: u32,
+}
+
+pub fn encode_child_news(value: &ChildNews) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u32(1, value.pid)?;
+    target.u32(2, value.user)?;
+    target.u32(3, value.change)?;
+    target.u32(4, value.value)?;
+    Ok(target.finish())
+}
+
+pub fn decode_child_news(body: &[u8]) -> Result<ChildNews, Error> {
+    let mut out = ChildNews::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.pid = field.as_u32()?;
+            }
+            2 => {
+                out.user = field.as_u32()?;
+            }
+            3 => {
+                out.change = field.as_u32()?;
+            }
+            4 => {
+                out.value = field.as_u32()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
 /// `List` method id.
 pub const METHOD_LIST: u32 = 220805025;
 /// How long a client waits for `List`'s reply: at most 5000 ms (`deadline` in the `.midl`).
@@ -325,6 +374,13 @@ pub const METHOD_SETSCHEDULING_DEADLINE: libmessenger::client::Deadline = libmes
 /// Whether a client resends `SetScheduling` to a restarted service after the peer died
 /// handling it (`retry` in the `.midl`; `Never` unless stated).
 pub const METHOD_SETSCHEDULING_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Safe;
+/// `WaitChild` method id.
+pub const METHOD_WAITCHILD: u32 = 1269541526;
+/// How long a client waits for `WaitChild`'s reply: at most 20000 ms (`deadline` in the `.midl`).
+pub const METHOD_WAITCHILD_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(20000);
+/// Whether a client resends `WaitChild` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_WAITCHILD_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
 /// `System` method id.
 pub const METHOD_SYSTEM: u32 = 254903484;
 /// How long a client waits for `System`'s reply: at most 5000 ms (`deadline` in the `.midl`).
@@ -624,6 +680,76 @@ pub fn decode_set_scheduling_args(body: &[u8]) -> Result<SetSchedulingArgs, Erro
     Ok(out)
 }
 
+/// What became of child `pid` of the calling program (0: any of its children).
+/// Without `changes` only an end counts; with it also that the child stopped
+/// or went on, the last of the two. Each is told once, and a child whose end
+/// was told is gone, its pid with it; `keep` leaves both for the next call.
+/// While there is nothing to tell the call waits `wait_ms` (at most 10000), then
+/// answers `ETIMEDOUT`; with 0 it answers `EAGAIN` at once. `ECHILD` when
+/// there is no such child, `EINTR` when a signal ends the wait.
+/// `Send` of `os.lazy.signal.v1` stops a program and lets it go on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WaitChildArgs {
+    pub pid: u32,
+    pub changes: bool,
+    pub keep: bool,
+    pub wait_ms: u32,
+}
+
+pub fn encode_wait_child_args(value: &WaitChildArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u32(1, value.pid)?;
+    target.bool(2, value.changes)?;
+    target.bool(3, value.keep)?;
+    target.u32(4, value.wait_ms)?;
+    Ok(target.finish())
+}
+
+pub fn decode_wait_child_args(body: &[u8]) -> Result<WaitChildArgs, Error> {
+    let mut out = WaitChildArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.pid = field.as_u32()?;
+            }
+            2 => {
+                out.changes = field.as_bool()?;
+            }
+            3 => {
+                out.keep = field.as_bool()?;
+            }
+            4 => {
+                out.wait_ms = field.as_u32()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WaitChildReply {
+    pub news: ChildNews,
+}
+
+pub fn encode_wait_child_reply(value: &WaitChildReply) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.raw(Kind::Struct, 1, &encode_child_news(&value.news)?)?;
+    Ok(target.finish())
+}
+
+pub fn decode_wait_child_reply(body: &[u8]) -> Result<WaitChildReply, Error> {
+    let mut out = WaitChildReply::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        if field.id == 1 {
+            out.news = decode_child_news(field.payload)?;
+        }
+    }
+    Ok(out)
+}
+
 /// What the system says about itself.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SystemReply {
@@ -813,6 +939,32 @@ impl<T: libmessenger::client::Transport> Client<T> {
         Ok(())
     }
 
+    /// What became of child `pid` of the calling program (0: any of its children).
+    /// Without `changes` only an end counts; with it also that the child stopped
+    /// or went on, the last of the two. Each is told once, and a child whose end
+    /// was told is gone, its pid with it; `keep` leaves both for the next call.
+    /// While there is nothing to tell the call waits `wait_ms` (at most 10000), then
+    /// answers `ETIMEDOUT`; with 0 it answers `EAGAIN` at once. `ECHILD` when
+    /// there is no such child, `EINTR` when a signal ends the wait.
+    /// `Send` of `os.lazy.signal.v1` stops a program and lets it go on.
+    ///
+    /// Waits for the reply at most 20000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
+    pub fn wait_child(&self, pid: u32, changes: bool, keep: bool, wait_ms: u32) -> Result<ChildNews, ClientError> {
+        self.wait_child_within(pid, changes, keep, wait_ms, METHOD_WAITCHILD_DEADLINE)
+    }
+
+    /// [`Self::wait_child`] with the caller's deadline instead of the IDL's.
+    pub fn wait_child_within(&self, pid: u32, changes: bool, keep: bool, wait_ms: u32, within: libmessenger::client::Deadline) -> Result<ChildNews, ClientError> {
+        let wire_body = encode_wait_child_args(&WaitChildArgs { pid, changes, keep, wait_ms }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        let wire_reply = self
+            .conn
+            .call(INTERFACE_ID, METHOD_WAITCHILD, wire_body, wire_objects, within, METHOD_WAITCHILD_RETRY)
+            ?;
+        let reply = decode_wait_child_reply(&wire_reply.body).map_err(ClientError::bad_reply)?;
+        Ok(reply.news)
+    }
+
     /// What the system says about itself.
     ///
     /// Waits for the reply at most 5000 ms (`deadline` in the `.midl`); resent once to a restarted service (`retry=safe`).
@@ -862,6 +1014,16 @@ pub trait Server {
     /// is, or to clear `reset_on_fork`, a caller needs privilege: `EPERM`. With policy `Idle` the nice
     /// value given is not looked at and the thread's stays.
     fn set_scheduling(&mut self, cx: &libmessenger::server::Caller, tid: u32, scheduling: Scheduling) -> Result<(), libmessenger::server::Fault>;
+
+    /// What became of child `pid` of the calling program (0: any of its children).
+    /// Without `changes` only an end counts; with it also that the child stopped
+    /// or went on, the last of the two. Each is told once, and a child whose end
+    /// was told is gone, its pid with it; `keep` leaves both for the next call.
+    /// While there is nothing to tell the call waits `wait_ms` (at most 10000), then
+    /// answers `ETIMEDOUT`; with 0 it answers `EAGAIN` at once. `ECHILD` when
+    /// there is no such child, `EINTR` when a signal ends the wait.
+    /// `Send` of `os.lazy.signal.v1` stops a program and lets it go on.
+    fn wait_child(&mut self, cx: &libmessenger::server::Caller, pid: u32, changes: bool, keep: bool, wait_ms: u32) -> Result<ChildNews, libmessenger::server::Fault>;
 
     /// What the system says about itself.
     fn system(&mut self, cx: &libmessenger::server::Caller) -> Result<SystemInfo, libmessenger::server::Fault>;
@@ -914,6 +1076,12 @@ pub fn dispatch<S: Server>(server: &mut S, message: &impl libmessenger::server::
                 return libmessenger::server::bad_request(id, method);
             };
             libmessenger::server::finish(id, method, server.set_scheduling(&cx, args.tid, args.scheduling), |()| Ok(Vec::new()))
+        }
+        METHOD_WAITCHILD if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_wait_child_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.wait_child(&cx, args.pid, args.changes, args.keep, args.wait_ms), |value| encode_wait_child_reply(&WaitChildReply { news: value }))
         }
         METHOD_SYSTEM if id == INTERFACE_ID => {
             libmessenger::server::finish(id, method, server.system(&cx), |value| encode_system_reply(&SystemReply { info: value }))

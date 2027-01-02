@@ -192,6 +192,12 @@
 > [`architecture/wait-signals.md`](architecture/wait-signals.md). The kernel says who
 > sent a signal, whatever the sender claims.
 
+> **Stop and continue.** `wait4(WUNTRACED, WCONTINUED)` and `waitid(WSTOPPED,
+> WCONTINUED)` report children that stop and go on, `SIGCHLD` says which child and
+> what became of it, and a sleep that is stopped goes on afterwards.
+> `WaitChild` of `os.lazy.process.v1` is the same through Messenger:
+> [`architecture/wait-signals.md`](architecture/wait-signals.md).
+
 > **Copies inside the kernel.** `copy_file_range` (326) copies between regular
 > files and memfds, also of different filesystems, and `sendfile` takes files at
 > both ends and an offset; `CopyRange` of `os.lazy.vfs.v1` is the same through

@@ -8,7 +8,7 @@
 //!   program gave itself of its own user's only.
 //!
 //! How a thread is scheduled is read and changed by the functions of the Linux
-//! calls ([`scheduling`]).
+//! calls ([`scheduling`]), and what became of a child is told by theirs ([`child`]).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -25,6 +25,8 @@ use crate::process::linux::scheduling;
 use crate::process::linux::{HOST_NAME, OS_TYPE, RELEASE};
 use crate::task::process::view::{self, ProcView};
 use crate::task::{self, TaskState, WaitKind};
+
+mod child;
 
 /// The registry name.
 pub const NAME: &str = wire::SERVICE_NAME;
@@ -82,6 +84,17 @@ impl wire::Server for Processes {
         scheduling: wire::Scheduling,
     ) -> Result<(), Fault> {
         scheduling::set(tid, &scheduling).map_err(refused)
+    }
+
+    fn wait_child(
+        &mut self,
+        _cx: &Caller,
+        pid: u32,
+        changes: bool,
+        keep: bool,
+        wait_ms: u32,
+    ) -> Result<wire::ChildNews, Fault> {
+        child::wait(pid, changes, keep, wait_ms)
     }
 
     fn system(&mut self, _cx: &Caller) -> Result<wire::SystemInfo, Fault> {

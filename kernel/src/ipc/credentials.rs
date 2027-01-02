@@ -250,6 +250,21 @@ pub fn try_of(slot: usize) -> Option<Cred> {
     Some(table.get(slot).map_or(Cred::ROOT, |entry| entry.0))
 }
 
+/// The real user of the task in `slot`, without waiting, like [`try_of`].
+pub fn try_user_of(slot: usize) -> Option<u32> {
+    let table = CREDS.try_lock()?;
+    let root = (Cred::ROOT, Held::nothing(&Cred::ROOT));
+    let (cred, held) = table.get(slot).unwrap_or(&root);
+    Some(ids::ids_in(cred, held, Whose::User).real)
+}
+
+/// Run `body` as the tick does while a kernel thread is in the middle of [`set`].
+#[cfg(lazyos_tests)]
+pub fn while_held<R>(body: impl FnOnce() -> R) -> R {
+    let _table = CREDS.lock();
+    body()
+}
+
 /// The user whose quotas the task in `slot` uses up: its home uid ([`ids`]),
 /// which lowering for a while does not change. Charges and releases must ask
 /// for this and never for the effective uid, or a program that lowers itself

@@ -38,14 +38,14 @@ fn read_timeout(ptr: u64, unit: u64) -> Result<u64, u64> {
 
 /// Write the time left before `deadline` back as a timespec/timeval.
 fn write_remaining(ptr: u64, deadline: u64, unit: u64) {
-    write_duration(ptr, deadline.saturating_sub(now_ns()), unit);
+    let _ = write_duration(ptr, deadline.saturating_sub(now_ns()), unit);
 }
 
 /// Wait until `scan` reports a non-zero count (or an error), or `deadline`
 /// (monotonic ns) passes (`Ok(0)`), or a signal arrives (`EINTR`). `scan`
 /// runs with interrupts off, so no readiness change can slip between it and
 /// the park.
-fn wait_ready(deadline: Option<u64>, mut scan: impl FnMut() -> u64) -> u64 {
+pub(super) fn wait_ready(deadline: Option<u64>, mut scan: impl FnMut() -> u64) -> u64 {
     loop {
         // Record what this scan looks at: only those objects' events wake it.
         task::poll_scan_begin();
@@ -56,8 +56,9 @@ fn wait_ready(deadline: Option<u64>, mut scan: impl FnMut() -> u64) -> u64 {
         match task::wait_poll_keyed_ns(deadline) {
             WakeReason::Woken => {}
             WakeReason::TimedOut => return scan(),
-            // Woken for a signal a sibling thread took: wait on.
-            WakeReason::Interrupted if !signal::wait_interrupted(task::current()) => {}
+            // Woken for a signal a sibling thread took, or stopped and continued:
+            // wait on.
+            WakeReason::Interrupted if !signal::ends_sleep() => {}
             WakeReason::Interrupted => return err(EINTR),
         }
     }

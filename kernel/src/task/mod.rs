@@ -108,6 +108,7 @@ pub mod holders;
 pub mod idle;
 pub mod irqwork;
 pub mod itimer;
+pub mod jobs;
 mod kernel_task;
 pub(crate) mod kick;
 pub(crate) mod kstack;

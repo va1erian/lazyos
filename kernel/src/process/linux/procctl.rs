@@ -10,7 +10,7 @@ use crate::user_ptr;
 
 use super::cwd::read_path;
 use super::elf::load_image;
-use super::errno::{err, EAGAIN, EINVAL, ENOMEM, ENOSYS, EPERM, ESRCH};
+use super::errno::{err, EACCES, EAGAIN, EINVAL, ENOMEM, ENOSYS, EPERM, ESRCH};
 use super::fd::close_cloexec_fds;
 use super::futex::futex_wake;
 use super::uaccess::write_u32;
@@ -317,6 +317,7 @@ fn group_err(error: GroupError) -> u64 {
     match error {
         GroupError::NoSuchProcess => err(ESRCH),
         GroupError::NotPermitted => err(EPERM),
+        GroupError::Executed => err(EACCES),
         GroupError::Invalid => err(EINVAL),
     }
 }

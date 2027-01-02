@@ -89,7 +89,7 @@ pub fn wait4_from_a_sibling_thread() -> Result<(), String> {
     for slot in [browser, forker, reaper] {
         here(slot);
         check!(
-            task::has_child_filtered(task::ChildFilter::Any) && task::is_child(child),
+            task::jobs::has_child(task::ChildFilter::Any, true) && task::is_child(child),
             "thread {slot} does not see the child"
         );
         here(KERNEL_TASK);
@@ -101,7 +101,7 @@ pub fn wait4_from_a_sibling_thread() -> Result<(), String> {
     }
     here(stranger);
     check!(
-        !task::has_child_filtered(task::ChildFilter::Any) && !task::is_child(child),
+        !task::jobs::has_child(task::ChildFilter::Any, true) && !task::is_child(child),
         "a stranger sees the child"
     );
     here(KERNEL_TASK);

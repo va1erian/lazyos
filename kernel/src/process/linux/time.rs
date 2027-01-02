@@ -46,11 +46,11 @@ pub(super) fn millis_deadline(millis: u64) -> u64 {
 }
 
 /// Write `ns` as a `struct timespec` (`unit` 1) or `struct timeval`
-/// (`unit` 1000) at `out`, ignoring a fault (the remaining-time write-back of
-/// an interrupted wait is best effort).
-pub(super) fn write_duration(out: u64, ns: u64, unit: u64) {
-    let _ = user_ptr::try_write::<i64>(out, (ns / NS_PER_SEC) as i64);
-    let _ = user_ptr::try_write_field::<i64>(out, 8, ((ns % NS_PER_SEC) / unit) as i64);
+/// (`unit` 1000) at `out`.
+pub(super) fn write_duration(out: u64, ns: u64, unit: u64) -> Result<(), u64> {
+    user_ptr::try_write::<i64>(out, (ns / NS_PER_SEC) as i64)
+        .and_then(|()| user_ptr::try_write_field::<i64>(out, 8, ((ns % NS_PER_SEC) / unit) as i64))
+        .map_err(|_| err(EFAULT))
 }
 
 /// `CLOCK_MONOTONIC_RAW`, `CLOCK_MONOTONIC_COARSE` and `CLOCK_BOOTTIME`: the
@@ -170,14 +170,17 @@ pub(super) fn sys_clock_nanosleep(clock: u64, flags: u64, req: u64, rem: u64) ->
     loop {
         match task::wait_sleep_ns(deadline) {
             WakeReason::TimedOut => return 0,
-            // Woken for a signal a sibling thread took: nothing to deliver
-            // here, so the sleep goes on (Linux restarts it).
-            WakeReason::Interrupted if !task::signal::wait_interrupted(task::current()) => {}
+            // Woken for a signal a sibling thread took, or stopped and continued:
+            // nothing to deliver here, so the sleep goes on (Linux restarts it).
+            WakeReason::Interrupted if !task::signal::ends_sleep() => {}
             WakeReason::Interrupted => {
                 // TIMER_ABSTIME sleeps never report a remainder (there's
                 // nothing to resume relative to); only a relative sleep does.
                 if !absolute && rem != 0 {
-                    write_duration(rem, deadline.saturating_sub(now_ns()), 1);
+                    let left = deadline.saturating_sub(now_ns());
+                    if let Err(fault) = write_duration(rem, left, 1) {
+                        return fault;
+                    }
                 }
                 return err(EINTR);
             }
@@ -203,7 +206,7 @@ pub(super) fn sleep_until_realtime(sec: u64, nsec: u64) -> u64 {
         let step = target.min(now.saturating_add(REALTIME_RECHECK_NS));
         // Asked before each sleep and not by what ended the last: a signal that
         // came while the task was awake to look at the clock woke nobody.
-        if task::signal::wait_interrupted(task::current()) {
+        if task::signal::ends_sleep() {
             return err(EINTR);
         }
         task::wait_sleep_ns(step);

@@ -28,6 +28,7 @@ gone, so an answer is about the process that has the number at that moment.
 | DescribeThread | 1855255304 | sync | `(pid: U32, tid: U32) -> (info: ProcessInfo)` |
 | GetScheduling | 145358369 | sync | `(tid: U32) -> (scheduling: Scheduling)` |
 | SetScheduling | 573674701 | sync | `(tid: U32, scheduling: Scheduling) -> ()` |
+| WaitChild | 1269541526 | sync | `(pid: U32, changes: Bool, keep: Bool, wait_ms: U32) -> (news: ChildNews)` |
 | System | 254903484 | sync | `() -> (info: SystemInfo)` |
 
 ## Service
@@ -44,6 +45,7 @@ gone, so an answer is about the process that has the number at that moment.
 | DescribeThread | this interface | - | 5000 ms | safe |
 | GetScheduling | this interface | - | 5000 ms | safe |
 | SetScheduling | this interface | - | 5000 ms | safe |
+| WaitChild | this interface | - | 20000 ms | never |
 | System | this interface | - | 5000 ms | safe |
 
 ## struct `OwnerIds`
@@ -83,6 +85,13 @@ gone, so an answer is about the process that has the number at that moment.
 - `nice: I32`
 - `reset_on_fork: Bool`
 
+## struct `ChildNews`
+
+- `pid: U32`
+- `user: U32`
+- `change: ChildChange`
+- `value: U32`
+
 ## enum `RunState`
 
 - Running, Sleeping, DiskWait, Stopped, Zombie
@@ -90,3 +99,7 @@ gone, so an answer is about the process that has the number at that moment.
 ## enum `SchedPolicy`
 
 - Other, Batch, Idle
+
+## enum `ChildChange`
+
+- Exited, Killed, Stopped, Continued
