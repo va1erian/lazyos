@@ -120,6 +120,36 @@ interface os.lazy.process.v1 {
     /// value given is not looked at and the thread's stays.
     method SetScheduling(tid: U32 = 1, scheduling: Scheduling = 2) -> () retry=safe;
 
+    /// What became of a child process.
+    enum ChildChange {
+        // It ended by itself; `value` is its exit status.
+        Exited,
+        // A signal ended it: `value`.
+        Killed,
+        // A signal stopped it: `value`.
+        Stopped,
+        // `SIGCONT` let it go on.
+        Continued
+    }
+
+    struct ChildNews {
+        pid: U32 = 1,
+        // Its user.
+        user: U32 = 2,
+        change: ChildChange = 3,
+        value: U32 = 4
+    }
+
+    /// What became of child `pid` of the calling program (0: any of its children).
+    /// Without `changes` only an end counts; with it also that the child stopped
+    /// or went on, the last of the two. Each is told once, and a child whose end
+    /// was told is gone, its pid with it; `keep` leaves both for the next call.
+    /// While there is nothing to tell the call waits `wait_ms` (at most 10000), then
+    /// answers `ETIMEDOUT`; with 0 it answers `EAGAIN` at once. `ECHILD` when
+    /// there is no such child, `EINTR` when a signal ends the wait.
+    /// `Send` of `os.lazy.signal.v1` stops a program and lets it go on.
+    method WaitChild(pid: U32 = 1, changes: Bool = 2, keep: Bool = 3, wait_ms: U32 = 4) -> (news: ChildNews = 1) deadline=20s;
+
     /// What the system says about itself.
     method System() -> (info: SystemInfo = 1) retry=safe;
 }

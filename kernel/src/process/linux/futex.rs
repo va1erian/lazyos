@@ -9,7 +9,7 @@
 //! instead of believing a lock was taken. The waiter table and its keying (per
 //! address space, or per word of shared memory) are in [`super::futex_queue`].
 
-use crate::task::WakeReason;
+use crate::task::{self, WakeReason};
 use crate::user_ptr;
 
 use super::errno::{err, EAGAIN, EFAULT, EINTR, EINVAL, ENOSYS, ETIMEDOUT};
@@ -156,22 +156,27 @@ fn absolute_deadline(clock: u64, ptr: u64) -> Result<Option<u64>, u64> {
 /// against every waker: interrupts are off in the syscall gate and there is
 /// one CPU, so no `FUTEX_WAKE` can run between them.
 fn futex_wait(uaddr: u64, private: bool, expected: u32, bitset: u32, deadline: Option<u64>) -> u64 {
-    // The read may sleep for a file's page; nothing after it does.
-    let current = match read_word(uaddr) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let key = key_of(uaddr, private);
-    if current != expected {
-        return err(EAGAIN);
-    }
-    if deadline.is_some_and(|due| due <= now_ns()) {
-        return err(ETIMEDOUT);
-    }
-    match queue::wait(key, bitset, deadline) {
-        WakeReason::Woken => 0,
-        WakeReason::TimedOut => err(ETIMEDOUT),
-        WakeReason::Interrupted => err(EINTR),
+    loop {
+        // The read may sleep for a file's page; nothing after it does.
+        let current = match read_word(uaddr) {
+            Ok(value) => value,
+            Err(code) => return code,
+        };
+        let key = key_of(uaddr, private);
+        if current != expected {
+            return err(EAGAIN);
+        }
+        if deadline.is_some_and(|due| due <= now_ns()) {
+            return err(ETIMEDOUT);
+        }
+        match queue::wait(key, bitset, deadline) {
+            WakeReason::Woken => return 0,
+            WakeReason::TimedOut => return err(ETIMEDOUT),
+            // Stopped and continued, or a sibling thread took the signal: the
+            // wait goes on, as long as it had, if the word is still the same.
+            WakeReason::Interrupted if !task::signal::ends_sleep() => {}
+            WakeReason::Interrupted => return err(EINTR),
+        }
     }
 }
 

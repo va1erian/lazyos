@@ -2550,6 +2550,12 @@
         "retry": "safe"
       },
       {
+        "name": "WaitChild",
+        "id": 1269541526,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
         "name": "System",
         "id": 254903484,
         "oneway": false,

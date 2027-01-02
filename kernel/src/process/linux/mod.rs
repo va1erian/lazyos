@@ -343,6 +343,13 @@ pub fn restartable_for_test(nr: u64) -> bool {
     abi::restartable(nr)
 }
 
+/// A call without the signal delivery that ends it, which needs a user frame
+/// (suite only).
+#[cfg(lazyos_tests)]
+pub fn undelivered_for_test(nr: u64, args: [u64; 6]) -> u64 {
+    abi::dispatch(nr, args)
+}
+
 /// An absolute `CLOCK_REALTIME` sleep without the signal delivery that ends a
 /// system call, which needs a user frame (suite only).
 #[cfg(lazyos_tests)]

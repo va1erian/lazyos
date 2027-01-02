@@ -89,7 +89,7 @@ pub fn deliver_native() {
         // while stopped ends it on the next turn of the loop.
         match next_deliverable(aspace, slot) {
             Some((sig, Disposition::Default)) if default_action(sig) == DefaultAction::Stop => {
-                stop_process(aspace);
+                stop_process(aspace, sig);
                 wait_continued();
             }
             _ => return,

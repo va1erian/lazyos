@@ -53,6 +53,8 @@ pub const NSIG: usize = 65;
 // accepted from user space and currently informational.
 pub const SIG_DFL: u64 = 0;
 pub const SIG_IGN: u64 = 1;
+/// The parent does not want to hear of children that stop or go on.
+pub const SA_NOCLDSTOP: u64 = 1;
 pub const SA_SIGINFO: u64 = 0x0000_0004;
 #[allow(dead_code)]
 pub const SA_RESTORER: u64 = 0x0400_0000;

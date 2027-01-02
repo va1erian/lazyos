@@ -38,7 +38,6 @@ use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
 use super::family::{self, deliver_parent_death, release_children_locked, same_process};
-use super::signal;
 use super::wait::CHILD_EXIT;
 use super::{Task, TaskState, KERNEL_TASK, MAX_TASKS, NEEDS_REDRAW, PENDING_CLOSE, TASKS};
 
@@ -47,11 +46,14 @@ pub mod view;
 /// Failures of the group/session syscalls, mapped to errno by `process::linux`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupError {
-    /// No live process with that pid, or no such process group.
+    /// No live process with that pid, or none that the caller may move (itself or
+    /// a child of its).
     NoSuchProcess,
-    /// The move crosses sessions, targets a session leader, or names a process
-    /// that is neither the caller nor one of its children.
+    /// The move crosses sessions, targets a session leader or a group that the
+    /// session has not.
     NotPermitted,
+    /// The child runs a program of its own by now (Linux `EACCES`).
+    Executed,
     /// The requested pgid is negative (Linux `EINVAL`).
     Invalid,
 }
@@ -202,7 +204,7 @@ pub(crate) fn after_finish(parent: usize) {
     // every `wait4` sleeper is woken to re-check for a reapable child. Both run
     // after dropping the task table, in queue-before-table order.
     family::count_notification(parent);
-    signal::post_sigchld(parent);
+    super::jobs::tell();
     super::childbell::ring(parent);
     CHILD_EXIT.notify_all();
 }
@@ -232,6 +234,7 @@ pub(crate) fn finish_locked(
     // Init (slot 0) hears of exits through the child-exit queue alone, so
     // "nobody" is slot 0 too.
     let parent = family::notify_target(tasks, slot, parent).unwrap_or(KERNEL_TASK);
+    super::jobs::ended(tasks, slot, parent != KERNEL_TASK);
     super::runq::sync(tasks, slot);
     // Running on another CPU: it must leave that CPU to be reaped (S8.3c).
     super::kick::nudge(slot);
@@ -315,10 +318,14 @@ pub(crate) fn setpgid(caller: usize, pid: i64, pgid: i64) -> Result<(), GroupErr
         return Err(GroupError::NoSuchProcess);
     }
     if target != caller && !same_process(&tasks, target_parent, caller) {
-        return Err(GroupError::NotPermitted);
+        return Err(GroupError::NoSuchProcess);
     }
     if caller_sid != target_sid {
         return Err(GroupError::NotPermitted);
+    }
+    let execed = |slot: usize| tasks[slot].as_ref().is_some_and(|t| t.linux.execed);
+    if target != caller && family::members(&tasks, target).any(execed) {
+        return Err(GroupError::Executed);
     }
     if target_sid == target_pid {
         return Err(GroupError::NotPermitted);
@@ -340,7 +347,7 @@ pub(crate) fn setpgid(caller: usize, pid: i64, pgid: i64) -> Result<(), GroupErr
             .flatten()
             .any(|task| task.sid == target_sid && task.pgid == new_pgid)
     {
-        return Err(GroupError::NoSuchProcess);
+        return Err(GroupError::NotPermitted);
     }
     regroup(&mut tasks, target, new_pgid, target_sid);
     Ok(())

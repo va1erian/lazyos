@@ -82,6 +82,24 @@ delivery.
   `FRAME_DEFER_LIMIT` ticks (core audit H13). `SIGCHLD` is recorded even
   under its default-ignore disposition (`post_sigchld`).
 
+**Stopping, and what the parent hears** (`signal/stop.rs`, `task/jobs.rs`)
+
+- A process is stopped once its last live thread is (`jobs::stop`). Then its parent
+  gets a `SIGCHLD` (not with `SA_NOCLDSTOP`) and a wait that asks for it
+  (`WUNTRACED`, `WSTOPPED`) hears which signal it was. `SIGCONT` is told the same
+  way (`WCONTINUED`). The state is kept on the leader (`LinuxExtras::jobs`) and
+  changes under the task table's lock, also in the scheduler, so who is to be
+  told is noted there and `jobs::tell` does it once the table is free.
+- The `SIGCHLD` of a stop, a continue and an end says which child, its user and what
+  became of it (`CLD_*`). The signal comes once however many children changed, as on
+  Linux.
+- A stop ends no sleep: `nanosleep`, `poll`, `select` and `futex` stop inside the
+  call, where they hold nothing (`signal::ends_sleep`), and go on afterwards with the
+  deadline they had.
+- `WaitChild` of `os.lazy.process.v1` is the same wait through Messenger.
+- Not there: `SIGTTIN` and `SIGTTOU` from a terminal, and what Linux does to a
+  stopped process group that nobody is left to continue (`SIGHUP`).
+
 **Queued signals, and taking one** (`signal/{pend,accept}.rs`)
 
 - A real-time signal (32 and up) waits as often as it was sent, oldest first. The

@@ -60,6 +60,9 @@ fn kill_threads(aspace: AddressSpace, status: u64, signaled: bool) -> (u64, usiz
     crate::arch::irq::without(|| {
         let mut tasks = TASKS.lock();
         crate::task::family::note_group_exit(&mut tasks, aspace, status, signaled);
+        if let Some(member) = live_thread_of(&tasks, aspace) {
+            crate::task::jobs::killed(&mut tasks, member);
+        }
         for slot in 1..MAX_TASKS {
             let Some(task) = tasks[slot].as_ref() else {
                 continue;

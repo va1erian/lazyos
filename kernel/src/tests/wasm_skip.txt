@@ -443,6 +443,18 @@ task_signal_queued_leader_number fork forks, which needs aliased mappings (mem::
 task_signal_queued_across_exec fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_queued_service fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_queued_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_jobs_told_once trusted hands the syscall surface kernel buffers, and needs fork too
+task_signal_jobs_told_of_an_end trusted hands the syscall surface kernel buffers, and needs fork too
+task_signal_jobs_unwanted_signal trusted hands the syscall surface kernel buffers, and needs fork too
+task_signal_jobs_with_its_last_thread trusted hands the syscall surface kernel buffers, and needs fork too
+task_signal_jobs_not_while_it_dies trusted hands the syscall surface kernel buffers, and needs fork too
+task_signal_jobs_killed_before_it_stops trusted hands the syscall surface kernel buffers, and needs fork too
+task_signal_jobs_killed_while_it_stops trusted hands the syscall surface kernel buffers, and needs fork too
+task_signal_jobs_told_by_the_next_tick fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_jobs_refusals fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_jobs_sleeps_go_on trusted hands the syscall surface kernel buffers, and needs fork too
+task_signal_jobs_service fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_jobs_soak trusted hands the syscall surface kernel buffers, and needs fork too
 child_bell_rings_sibling_thread trusted hands the syscall surface kernel buffers, and needs fork too
 child_blocking_wait4_on_sibling trusted hands the syscall surface kernel buffers, and needs fork too
 child_blocking_waitid_nowait_on_sibling trusted hands the syscall surface kernel buffers, and needs fork too

@@ -29,7 +29,7 @@ const EAGAIN: u64 = errno(11);
 const EFAULT: u64 = errno(14);
 const EINVAL: u64 = errno(22);
 
-fn sys(nr: u64, args: [u64; 4]) -> u64 {
+pub(super) fn sys(nr: u64, args: [u64; 4]) -> u64 {
     process::linux::dispatch_args_for_test(nr, args[0], args[1], args[2], args[3])
 }
 
