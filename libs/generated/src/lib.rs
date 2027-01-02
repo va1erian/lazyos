@@ -252,6 +252,11 @@ pub mod os_lazy_shell_v1;
 #[rustfmt::skip]
 pub mod os_lazy_shm_v1;
 
+#[cfg(feature = "signal_v1")]
+/// `os.lazy.signal.v1` (interface id `0x9658c73f96b59c40`).
+#[rustfmt::skip]
+pub mod os_lazy_signal_v1;
+
 #[cfg(feature = "sysmond_v1")]
 /// `os.lazy.sysmond.v1` (interface id `0x5cd4605eb47c3d8f`).
 #[rustfmt::skip]

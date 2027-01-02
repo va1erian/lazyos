@@ -1,6 +1,7 @@
 //! Signal vocabulary: dispositions, alt stacks, `siginfo`, saved registers and the per-process table.
 
 use super::*;
+use crate::ipc::credentials;
 
 /// Whether `code` for `sig` is a fault code whose `siginfo_t` carries
 /// `si_addr` (rather than the sender's pid/uid). Positive codes below
@@ -33,6 +34,15 @@ pub fn default_action(sig: u8) -> DefaultAction {
         SIGQUIT | SIGILL | SIGTRAP | SIGABRT | SIGBUS | SIGFPE | SIGSEGV | SIGXCPU | SIGXFSZ
         | SIGSYS => DefaultAction::Core,
         _ => DefaultAction::Term,
+    }
+}
+
+/// Whether a signal with this `disposition` does nothing.
+pub(super) fn ignores(disposition: Disposition, sig: u8) -> bool {
+    match disposition {
+        Disposition::Ignore => true,
+        Disposition::Default => default_action(sig) == DefaultAction::Ignore,
+        Disposition::Handler { .. } => false,
     }
 }
 
@@ -90,6 +100,51 @@ impl SigInfo {
         }
     }
 
+    /// What a signal the current task sends says of it: its process and its
+    /// real user.
+    pub fn sender(code: i32) -> Self {
+        let me = current();
+        SigInfo {
+            code,
+            pid: tgid_of(me),
+            uid: credentials::ids_of(me, credentials::Whose::User).real,
+            addr: 0,
+        }
+    }
+
+    /// The same for a queued signal (`sigqueue`), with its `value`.
+    pub fn queued(value: u64) -> Self {
+        SigInfo {
+            addr: value,
+            ..Self::sender(SI_QUEUE)
+        }
+    }
+
+    /// The first 32 bytes of its `siginfo_t` as signal `sig`'s; nothing but
+    /// zeros follows them.
+    pub fn to_abi(self, sig: u8) -> [u64; 4] {
+        let code = u64::from(self.code as u32);
+        if is_fault_info(sig, self.code) {
+            return [u64::from(sig), code, self.addr, 0];
+        }
+        let sender = self.pid as u32 as u64 | u64::from(self.uid) << 32;
+        [u64::from(sig), code, sender, self.addr]
+    }
+
+    /// What a `siginfo_t` that starts with `words` says as signal `sig`'s.
+    pub fn from_abi(words: [u64; 4], sig: u8) -> Self {
+        let code = words[1] as u32 as i32;
+        if is_fault_info(sig, code) {
+            return Self::fault(code, words[2]);
+        }
+        SigInfo {
+            code,
+            pid: words[2] as u32 as usize,
+            uid: (words[2] >> 32) as u32,
+            addr: words[3],
+        }
+    }
+
     /// A POSIX timer's expiry: `pid` carries `si_tid`, `uid` the overrun
     /// count and `addr` the `sigev_value` (frame offsets 16, 20 and 24).
     pub const fn timer(id: usize, overrun: u32, value: u64) -> Self {
@@ -143,4 +198,6 @@ pub enum SignalError {
     NotPermitted,
     /// Bad signal number or bad action.
     Invalid,
+    /// A queued signal that no longer fits ([`QUEUED_MAX`]).
+    Full,
 }

@@ -42,11 +42,12 @@ pub fn dispatch(pid: u64, sig: u64) -> u64 {
         return failed(EINVAL);
     }
     let me = crate::task::current();
-    let info = SigInfo::user(me, signal::SI_USER);
+    let info = SigInfo::sender(signal::SI_USER);
     match signal::kill(me, target, sig as u8, info) {
         Ok(()) => 0,
         Err(SignalError::NoSuchProcess) => failed(ESRCH),
         Err(SignalError::NotPermitted) => failed(EPERM),
-        Err(SignalError::Invalid) => failed(EINVAL),
+        // `kill` always fits.
+        Err(SignalError::Invalid | SignalError::Full) => failed(EINVAL),
     }
 }

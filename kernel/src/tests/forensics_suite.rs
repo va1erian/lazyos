@@ -147,7 +147,8 @@ fn exit_line_waits_for_the_last_thread() -> Result<(), String> {
     Ok(())
 }
 
-/// A process killed by a signal says which signal and who sent it.
+/// A process killed by a signal says which signal and who sent it, whatever the
+/// sender (`rt_sigqueueinfo`) says of itself.
 fn exit_line_names_the_killer() -> Result<(), String> {
     fresh()?;
     let killer = fork()?;
@@ -157,7 +158,7 @@ fn exit_line_names_the_killer() -> Result<(), String> {
         killer,
         victim,
         signal::SIGKILL,
-        SigInfo::user(killer, signal::SI_USER),
+        SigInfo::user(1023, signal::SI_USER),
     )
     .map_err(|error| format!("SIGKILL: {error:?}"))?;
     check!(

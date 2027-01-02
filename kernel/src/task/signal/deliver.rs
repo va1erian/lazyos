@@ -58,18 +58,14 @@ pub(super) fn term_signal_of(aspace: AddressSpace, status: u64) -> Option<u8> {
     (signaled && (129..=128 + 64).contains(&status)).then(|| (status - 128) as u8)
 }
 
-/// Drop `sig` from both of thread `slot`'s pending sets (it is being ignored).
+/// Drop every `sig` from thread `slot`'s pending sets (it is being ignored).
 pub(super) fn clear_pending(aspace: AddressSpace, slot: usize, sig: u8) {
-    with_both(aspace, slot, |state, thread| {
-        state.pending &= !bit(sig);
-        thread.pending &= !bit(sig);
-    });
+    with_both(aspace, slot, |state, thread| drop_all(state, thread, sig));
 }
 
-/// Consume `sig` into a handler on thread `slot`: clear it from pending (the
-/// thread's own set first, as Linux dequeues private signals before shared
-/// ones), apply the action mask (plus the signal itself unless `SA_NODEFER`),
-/// arm the alternate stack, and honour `SA_RESETHAND`.
+/// Consume one `sig` into a handler on thread `slot`: take it ([`take_one`]),
+/// apply the action mask (plus the signal itself unless `SA_NODEFER`), arm the
+/// alternate stack, and honour `SA_RESETHAND`.
 pub(super) fn arm_handler(aspace: AddressSpace, slot: usize, sig: u8) -> Option<Armed> {
     with_both(aspace, slot, |state, thread| {
         let Disposition::Handler {
@@ -92,13 +88,7 @@ pub(super) fn arm_handler(aspace: AddressSpace, slot: usize, sig: u8) -> Option<
             next |= bit(sig);
         }
         thread.blocked = clean_mask(next);
-        let info = if thread.pending & bit(sig) != 0 {
-            thread.pending &= !bit(sig);
-            thread.infos[sig as usize]
-        } else {
-            state.pending &= !bit(sig);
-            state.infos[sig as usize]
-        };
+        let info = take_one(state, thread, sig);
         let use_altstack =
             flags & SA_ONSTACK != 0 && thread.altstack.enabled && !thread.on_altstack;
         if use_altstack {

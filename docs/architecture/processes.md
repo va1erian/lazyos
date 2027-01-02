@@ -417,9 +417,10 @@ runnable by hand from BusyBox `sh` (see "Native programs from `sh`" below).
   when the last reader closes (no SIGPIPE; see the module docs). `F_GETFL`/
   `F_SETFL` carry `O_NONBLOCK`, `F_GETFD`/`F_SETFD` carry `FD_CLOEXEC`, and
   `execve` closes marked descriptors while `fork` inherits them.
-- `execve` replaces the image, resets the dispositions (the process's signal
-  state is keyed by its PML4), keeps the calling thread's blocked mask and
-  pending signals as Linux does but not its alternate stack, and tears down
+- `execve` replaces the image, resets the handlers (the process's signal
+  state is keyed by its PML4; what it ignores stays ignored), keeps the calling
+  thread's blocked mask and the pending signals it blocks, as Linux does, but not
+  its alternate stack, and tears down
   the old PML4 when it has no other users. The ABI bench injects `/system/bin/abi-init` via
   `LAZYOS_INIT`; `/system/bin/busybox` runs BusyBox `sh` on the shim, and results are
   generated into `docs/compat/` (git-ignored) by `tools/abi/run.py`.

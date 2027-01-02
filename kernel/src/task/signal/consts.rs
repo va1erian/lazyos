@@ -80,6 +80,8 @@ pub const SI_TKILL: i32 = -6;
 pub const SI_TIMER: i32 = -2;
 /// `si_code` of an `mq_notify`: who sent the message, and `si_value`.
 pub const SI_MESGQ: i32 = -3;
+/// `si_code` of a `sigqueue`: who sent it, and `si_value`.
+pub const SI_QUEUE: i32 = -1;
 pub const SI_KERNEL: i32 = 0x80;
 pub const SEGV_MAPERR: i32 = 1;
 pub const SEGV_ACCERR: i32 = 2;

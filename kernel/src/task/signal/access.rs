@@ -37,7 +37,18 @@ pub fn set_action(slot: usize, sig: u8, disposition: Disposition) -> Result<(), 
         return Err(SignalError::NoSuchProcess);
     };
     with_signals(aspace, |state| state.actions[sig as usize] = disposition);
+    if ignores(disposition, sig) {
+        discard(aspace, sig);
+    }
     Ok(())
+}
+
+/// Forget every `sig` that waits for the process or one of its threads: it is
+/// ignored from now on, also where it was blocked when it came (POSIX).
+fn discard(aspace: AddressSpace, sig: u8) {
+    for slot in threads_of(aspace).iter() {
+        clear_pending(aspace, slot, sig);
+    }
 }
 
 /// The blocked mask of thread `slot`.
@@ -118,8 +129,7 @@ pub fn suspend_wake_ready(slot: usize) -> bool {
         if !ignored {
             return true;
         }
-        state.pending &= !bit(sig);
-        thread.pending &= !bit(sig);
+        drop_all(state, thread, sig);
     })
 }
 

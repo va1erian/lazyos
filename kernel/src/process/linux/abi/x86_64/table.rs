@@ -12,7 +12,7 @@ use crate::process::linux::{
     attr, creds, dents, enosys, epoll, extra, fd, fifos, filecopy, filerw, filesys, futex, inotify,
     io, iov, libpath, links, locks, mem, memfd, memlock, misc, mmapvfs, mqueue, mremap, msgio,
     pathops, pipes, procattr, procctl, resources, robust, schedattr, schedcalls, select, sendfile,
-    sig, socket, stat, statx, time, timers, wait,
+    sig, siginfo, socket, stat, statx, time, timers, wait,
 };
 use crate::task;
 
@@ -83,40 +83,43 @@ pub(crate) fn dispatch(nr: u64, args: [u64; 6]) -> u64 {
         77 => filesys::sys_ftruncate(a1, a2),  // ftruncate(fd, length)
         78 => dents::sys_getdents(a1, a2, a3), // getdents
         79 => cwd::sys_getcwd(a1, a2),
-        80 => cwd::sys_chdir(a1),                           // chdir
-        81 => cwd::sys_fchdir(a1),                          // fchdir
-        82 => pathops::sys_rename(a1, a2),                  // rename
-        83 => pathops::sys_mkdir(a1, a2),                   // mkdir
-        84 => pathops::sys_rmdir(a1),                       // rmdir
-        87 => pathops::sys_unlink(a1),                      // unlink
-        90 => attr::sys_chmod(a1, a2),                      // chmod(path, mode)
-        91 => attr::sys_fchmod(a1, a2),                     // fchmod(fd, mode)
-        92 => attr::sys_chown(a1, a2, a3),                  // chown(path, uid, gid)
-        94 => attr::sys_lchown(a1, a2, a3),                 // lchown(path, uid, gid)
-        93 => attr::sys_fchown(a1, a2, a3),                 // fchown(fd, uid, gid)
-        95 => pathops::sys_umask(a1),                       // umask(mask)
-        96 => time::sys_gettimeofday(a1),                   // gettimeofday(tv, tz)
-        102 => creds::sys_getid(Whose::User, false),        // getuid
-        107 => creds::sys_getid(Whose::User, true),         // geteuid
-        103 => misc::sys_syslog(a1, a2, a3),                // syslog (dmesg)
-        104 => creds::sys_getid(Whose::Group, false),       // getgid
-        108 => creds::sys_getid(Whose::Group, true),        // getegid
-        105 => creds::sys_setid(Whose::User, a1),           // setuid
-        106 => creds::sys_setid(Whose::Group, a1),          // setgid
-        113 => creds::sys_setre(Whose::User, a1, a2),       // setreuid
-        114 => creds::sys_setre(Whose::Group, a1, a2),      // setregid
-        117 => creds::sys_setres(Whose::User, a1, a2, a3),  // setresuid
-        119 => creds::sys_setres(Whose::Group, a1, a2, a3), // setresgid
-        118 => creds::sys_getres(Whose::User, a1, a2, a3),  // getresuid
-        120 => creds::sys_getres(Whose::Group, a1, a2, a3), // getresgid
-        109 => procctl::sys_setpgid(a1, a2),                // setpgid
-        110 => task::ppid() as u64,                         // getppid
-        111 => task::pgid() as u64,                         // getpgrp
-        112 => procctl::sys_setsid(),                       // setsid
-        121 => procctl::sys_getpgid(a1),                    // getpgid
-        124 => procctl::sys_getsid(a1),                     // getsid
-        127 => sig::sys_rt_sigpending(a1, a2),              // rt_sigpending(set, size)
-        130 => sig::sys_rt_sigsuspend(a1, a2),              // rt_sigsuspend(mask, size)
+        80 => cwd::sys_chdir(a1),                              // chdir
+        81 => cwd::sys_fchdir(a1),                             // fchdir
+        82 => pathops::sys_rename(a1, a2),                     // rename
+        83 => pathops::sys_mkdir(a1, a2),                      // mkdir
+        84 => pathops::sys_rmdir(a1),                          // rmdir
+        87 => pathops::sys_unlink(a1),                         // unlink
+        90 => attr::sys_chmod(a1, a2),                         // chmod(path, mode)
+        91 => attr::sys_fchmod(a1, a2),                        // fchmod(fd, mode)
+        92 => attr::sys_chown(a1, a2, a3),                     // chown(path, uid, gid)
+        94 => attr::sys_lchown(a1, a2, a3),                    // lchown(path, uid, gid)
+        93 => attr::sys_fchown(a1, a2, a3),                    // fchown(fd, uid, gid)
+        95 => pathops::sys_umask(a1),                          // umask(mask)
+        96 => time::sys_gettimeofday(a1),                      // gettimeofday(tv, tz)
+        102 => creds::sys_getid(Whose::User, false),           // getuid
+        107 => creds::sys_getid(Whose::User, true),            // geteuid
+        103 => misc::sys_syslog(a1, a2, a3),                   // syslog (dmesg)
+        104 => creds::sys_getid(Whose::Group, false),          // getgid
+        108 => creds::sys_getid(Whose::Group, true),           // getegid
+        105 => creds::sys_setid(Whose::User, a1),              // setuid
+        106 => creds::sys_setid(Whose::Group, a1),             // setgid
+        113 => creds::sys_setre(Whose::User, a1, a2),          // setreuid
+        114 => creds::sys_setre(Whose::Group, a1, a2),         // setregid
+        117 => creds::sys_setres(Whose::User, a1, a2, a3),     // setresuid
+        119 => creds::sys_setres(Whose::Group, a1, a2, a3),    // setresgid
+        118 => creds::sys_getres(Whose::User, a1, a2, a3),     // getresuid
+        120 => creds::sys_getres(Whose::Group, a1, a2, a3),    // getresgid
+        109 => procctl::sys_setpgid(a1, a2),                   // setpgid
+        110 => task::ppid() as u64,                            // getppid
+        111 => task::pgid() as u64,                            // getpgrp
+        112 => procctl::sys_setsid(),                          // setsid
+        121 => procctl::sys_getpgid(a1),                       // getpgid
+        124 => procctl::sys_getsid(a1),                        // getsid
+        127 => sig::sys_rt_sigpending(a1, a2),                 // rt_sigpending(set, size)
+        128 => siginfo::sys_rt_sigtimedwait(a1, a2, a3, a4), // rt_sigtimedwait(set, info, timeout, size)
+        129 => siginfo::sys_rt_sigqueueinfo(a1, a2, a3),     // rt_sigqueueinfo(pid, sig, info)
+        297 => siginfo::sys_rt_tgsigqueueinfo(a1, a2, a3, a4), // rt_tgsigqueueinfo(tgid, tid, sig, info)
+        130 => sig::sys_rt_sigsuspend(a1, a2),                 // rt_sigsuspend(mask, size)
         131 => sig::sys_sigaltstack(a1, a2),
         132 => attr::sys_utime(a1, a2),      // utime(path, times)
         133 => fifos::sys_mknod(a1, a2),     // mknod(path, mode, dev)

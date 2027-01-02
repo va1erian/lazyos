@@ -33,6 +33,9 @@ pub(super) struct Signals {
     pub(super) actions: [Disposition; NSIG],
     /// The `siginfo` of each signal in [`Signals::pending`].
     pub(super) infos: [SigInfo; NSIG],
+    /// Real-time signals that wait behind the first of their number, for the
+    /// process and for its threads, oldest first ([`pend`](super::pend)).
+    pub(super) further: Vec<Further>,
     /// The exit status of a group exit in progress (a `SIGKILL`, or a fatal
     /// default that one thread already acted on): Linux's
     /// `signal->group_exit_code`. Threads parked inside the kernel when it
@@ -61,6 +64,7 @@ impl Signals {
             pending: 0,
             actions: [Disposition::Default; NSIG],
             infos: [SigInfo::user(0, SI_USER); NSIG],
+            further: Vec::new(),
             group_exit: None,
             group_signaled: false,
             kill_at_ns: 0,
@@ -70,9 +74,45 @@ impl Signals {
     }
 }
 
+impl ThreadSig {
+    /// Whether the thread keeps `sig` from being delivered: it blocks it, or
+    /// waits to take it.
+    pub(super) fn holds(&self, sig: u8) -> bool {
+        (self.blocked | self.waiting) & bit(sig) != 0
+    }
+
+    /// Whether the thread waits to take `sig`. One that another thread's `execve`
+    /// ends does no more: the signal stays for the process, which goes on.
+    pub(super) fn awaits(&self, sig: u8) -> bool {
+        self.waiting & bit(sig) != 0 && self.pending & bit(SIGKILL) == 0
+    }
+
+    /// Whether the thread is to be told of `sig`.
+    pub(super) fn takes(&self, sig: u8) -> bool {
+        self.blocked & bit(sig) == 0 || self.awaits(sig)
+    }
+
+    /// Give the thread `sig` if it waits for it; whether it did. It then waits no
+    /// more, so the next signal goes to another thread.
+    pub(super) fn hand(&mut self, sig: u8, info: SigInfo) -> bool {
+        let waits = self.awaits(sig);
+        if waits {
+            self.waiting = 0;
+            self.handed = Some((sig, info));
+        }
+        waits
+    }
+}
+
 /// One thread's signal state. Every field is zero when the slot is unused.
 pub(super) struct ThreadSig {
     pub(super) blocked: u64,
+    /// What the thread is waiting to take ([`accept`](super::accept)): these
+    /// wake it although it blocks them.
+    pub(super) waiting: u64,
+    /// The signal that ended that wait: the thread's alone from the moment it
+    /// was sent, so no other thread takes it or lets it go meanwhile.
+    pub(super) handed: Option<(u8, SigInfo)>,
     /// Thread-directed signals: delivered on this thread only, whatever the
     /// other threads of the process block.
     pub(super) pending: u64,
@@ -99,6 +139,8 @@ pub(super) struct ThreadSig {
 impl ThreadSig {
     const NEW: ThreadSig = ThreadSig {
         blocked: 0,
+        waiting: 0,
+        handed: None,
         pending: 0,
         infos: [SigInfo::user(0, SI_USER); NSIG],
         altstack: AltStack::DISABLED,
@@ -153,6 +195,31 @@ pub(super) fn with_both<R>(
     let index = proc_index(&mut all, aspace);
     let mut threads = THREADS.lock();
     f(&mut all[index], &mut threads[slot])
+}
+
+/// Run `f` with the state of process `aspace` and every thread's.
+pub(super) fn with_process<R>(
+    aspace: AddressSpace,
+    f: impl FnOnce(&mut Signals, &[ThreadSig; MAX_TASKS]) -> R,
+) -> R {
+    let mut all = PROCS.lock();
+    let index = proc_index(&mut all, aspace);
+    f(&mut all[index], &THREADS.lock())
+}
+
+/// Run `f` with the states of the address spaces `old` and `new` (two different
+/// ones, or `f` is not run) and thread `slot`'s: an `execve`.
+pub(super) fn with_exec(
+    slot: usize,
+    old: AddressSpace,
+    new: AddressSpace,
+    f: impl FnOnce(&mut Signals, &mut Signals, &mut ThreadSig),
+) {
+    let mut all = PROCS.lock();
+    let pair = [proc_index(&mut all, old), proc_index(&mut all, new)];
+    if let Ok([from, to]) = all.get_disjoint_mut(pair) {
+        f(from, to, &mut THREADS.lock()[slot]);
+    }
 }
 
 /// Run `f` over both tables without creating anything: the process list and
@@ -267,6 +334,20 @@ pub mod harness {
         with_thread(slot, |thread| thread.frame_deferred_at = u64::from(on));
     }
 
+    /// Let `slot` wait for the signals of `set`, as `accept::wait_for` does; the
+    /// signal it was given before.
+    pub fn set_waiting(slot: usize, set: u64) -> Option<(u8, u64)> {
+        with_thread(slot, |thread| {
+            thread.waiting = set;
+            thread.handed.take().map(|(sig, info)| (sig, info.addr))
+        })
+    }
+
+    /// Mark `slot` as the thread another one's `execve` ends.
+    pub fn kill_thread(slot: usize) {
+        with_thread(slot, |thread| thread.pending |= bit(SIGKILL));
+    }
+
     /// Number of process entries (leak check for tests).
     pub fn registry_len() -> usize {
         PROCS.lock().len()
@@ -298,7 +379,10 @@ pub mod harness {
     /// kept): a test that counts a timer's signals one at a time.
     pub fn clear_pending(slot: usize) {
         if let Some((aspace, _)) = super::super::slot_info(slot) {
-            with_signals(aspace, |state| state.pending = 0);
+            with_signals(aspace, |state| {
+                state.pending = 0;
+                state.further.clear();
+            });
         }
         with_thread(slot, |thread| thread.pending = 0);
     }

@@ -11,8 +11,13 @@ use crate::task;
 use crate::task::signal::{self, Disposition, SignalError};
 use crate::user_ptr;
 
-use super::errno::{err, EFAULT, EINTR, EINVAL, EPERM, ESRCH};
+use super::errno::{err, EAGAIN, EFAULT, EINTR, EINVAL, EPERM, ESRCH};
 use super::uaccess::{read_u32, read_u64, write_u32, write_u64};
+
+/// The result of a call that sends a signal.
+pub(super) fn answer(sent: Result<(), SignalError>) -> u64 {
+    sent.map_or_else(signal_err, |()| 0)
+}
 
 /// Map a signal-layer failure to its Linux errno.
 fn signal_err(error: SignalError) -> u64 {
@@ -20,6 +25,7 @@ fn signal_err(error: SignalError) -> u64 {
         SignalError::NoSuchProcess => err(ESRCH),
         SignalError::NotPermitted => err(EPERM),
         SignalError::Invalid => err(EINVAL),
+        SignalError::Full => err(EAGAIN),
     }
 }
 
@@ -214,7 +220,7 @@ pub(super) fn sys_sigaltstack(ss: u64, old_ss: u64) -> u64 {
 
 /// The signal number of a `kill`-family argument, a C `int`: 0 (a probe) or a
 /// real signal. Narrowing it unchecked would turn 256 + 9 into `SIGKILL`.
-fn signal_number(sig: u64) -> Option<u8> {
+pub(super) fn signal_number(sig: u64) -> Option<u8> {
     u8::try_from(sig as u32)
         .ok()
         .filter(|&sig| usize::from(sig) < signal::NSIG)
@@ -227,11 +233,8 @@ pub(super) fn sys_kill(pid: u64, sig: u64) -> u64 {
         return err(EINVAL);
     };
     let me = task::current();
-    let info = signal::SigInfo::user(me, signal::SI_USER);
-    match signal::kill(me, pid as i64, sig, info) {
-        Ok(()) => 0,
-        Err(error) => signal_err(error),
-    }
+    let info = signal::SigInfo::sender(signal::SI_USER);
+    answer(signal::kill(me, pid as i64, sig, info))
 }
 
 /// `tkill(tid, sig)`: send to one thread; it alone takes the signal.
@@ -239,8 +242,13 @@ pub(super) fn sys_tkill(tid: u64, sig: u64) -> u64 {
     let Some(sig) = signal_number(sig) else {
         return err(EINVAL);
     };
+    // An `int`, as every id.
+    let tid = tid as u32 as i32;
+    if tid <= 0 {
+        return err(EINVAL);
+    }
     let me = task::current();
-    let info = signal::SigInfo::user(me, signal::SI_TKILL);
+    let info = signal::SigInfo::sender(signal::SI_TKILL);
     match signal::send_tid(me, tid as usize, sig, info) {
         Ok(()) => {
             // Signal 0 only probes the thread; it sends nothing.
@@ -255,7 +263,10 @@ pub(super) fn sys_tkill(tid: u64, sig: u64) -> u64 {
 
 /// `tgkill(tgid, tid, sig)`: like `tkill`, but the thread group must match.
 pub(super) fn sys_tgkill(tgid: u64, tid: u64, sig: u64) -> u64 {
-    if signal::tgid_of(tid as usize) != tgid as usize {
+    if tgid as u32 as i32 <= 0 || tid as u32 as i32 <= 0 {
+        return err(EINVAL);
+    }
+    if signal::tgid_of(tid as u32 as usize) != tgid as u32 as usize {
         return err(ESRCH);
     }
     sys_tkill(tid, sig)

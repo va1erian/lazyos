@@ -22,6 +22,9 @@
 //!   the observable record of the child event, and parents that installed a
 //!   handler are woken for it.
 //!
+//! * a real-time signal waits as often as it was sent ([`pend`]), and a thread
+//!   may take a signal instead of having it delivered ([`accept`]).
+//!
 //! Delivery happens at the two boundaries back to ring 3:
 //!
 //! * `deliver_linux` runs at the end of `process::linux::linux_dispatch`, on
@@ -53,6 +56,7 @@ use crate::arch::trap::UserContext;
 use crate::mem::AddressSpace;
 use crate::user_ptr;
 
+mod accept;
 mod access;
 mod consts;
 mod control;
@@ -64,6 +68,7 @@ mod groupend;
 pub mod harden;
 pub mod killwatch;
 mod native;
+mod pend;
 mod registry;
 mod send;
 mod sweep;
@@ -80,6 +85,7 @@ pub use harden::{die_with_segv, restore_frame};
 pub use native::{deliver_native, fatal_pending, must_unwind, native_fatal_pending};
 pub use send::{kill, kill_all_but, kill_terminal_group, send_tid};
 
+pub use accept::*;
 pub use access::*;
 pub use consts::*;
 pub use control::*;
@@ -87,6 +93,10 @@ pub use deliver::*;
 pub use execkill::*;
 pub use frames::*;
 pub use groupend::*;
+pub use pend::exec_pending;
+use pend::{drop_all, drop_dead, put, take_one, Further};
+#[cfg(lazyos_tests)]
+pub use pend::{queued, QUEUED_MAX};
 use registry::*;
 pub use registry::{
     ensure_process, exec_thread, forget, fork_inherit, registry_locked, thread_born,
@@ -170,25 +180,26 @@ fn slot_info(slot: usize) -> Option<(AddressSpace, Kind)> {
         .map(|task| (task.aspace, task.kind))
 }
 
+/// The slots of the live threads of process `aspace`.
+fn threads_of(aspace: AddressSpace) -> SlotList {
+    let mut threads = SlotList::new();
+    let tasks = TASKS.lock();
+    for (slot, task) in tasks.iter().enumerate() {
+        let live = |task: &Task| task.aspace == aspace && task.state != TaskState::Done;
+        if task.as_ref().is_some_and(live) {
+            threads.push(slot);
+        }
+    }
+    threads
+}
+
 /// The `(slot, aspace)` of the current task.
 fn current_info() -> Option<(usize, AddressSpace)> {
     let slot = current();
     slot_info(slot).map(|(aspace, _)| (slot, aspace))
 }
 
-/// The thread group id of a slot: Linux reports the leader's pid, and LazyOS
-/// pids are slots, so the group is identified by the lowest occupied slot that
-/// shares the address space (the leader spawned before any thread).
+/// The thread group id of a slot, as `getpid` reports it: the leader's pid.
 pub fn tgid_of(slot: usize) -> usize {
-    let Some((aspace, _)) = slot_info(slot) else {
-        return slot;
-    };
-    let tasks = TASKS.lock();
-    (0..MAX_TASKS)
-        .find(|&index| {
-            tasks[index]
-                .as_ref()
-                .is_some_and(|task| task.aspace == aspace)
-        })
-        .unwrap_or(slot)
+    crate::task::family::leader_of(&TASKS.lock(), slot)
 }

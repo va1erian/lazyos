@@ -156,6 +156,7 @@ mod scatter;
 mod scm;
 mod sendfile;
 mod sig;
+mod siginfo;
 pub(crate) mod slow;
 mod socket;
 mod sockopt;

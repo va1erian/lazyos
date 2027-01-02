@@ -37,7 +37,8 @@ pub fn send_to_thread(
     send_checked(caller, target, sig, info, None, Scope::Thread)
 }
 
-/// An interval or POSIX timer's expiry (`task::itimer`): `sig` for the
+/// An interval or POSIX timer's expiry (`task::itimer`), or a message queue's
+/// notice (`ipc::mqueue`): `sig` for the
 /// process of `target`, or for the thread `target` alone when
 /// `thread_directed`. The timer is its own sender, so no credential check
 /// applies; a signal that is ignored or blocked is handled by the usual
@@ -50,7 +51,7 @@ pub fn send_timer(target: usize, sig: u8, info: SigInfo, thread_directed: bool) 
     } else {
         Scope::Process
     };
-    let _ = send_checked(target, target, sig, info, None, scope);
+    let _ = send_checked(KERNEL_TASK, target, sig, info, None, scope);
 }
 
 /// What a timer's expiry should do with its signal.
@@ -82,12 +83,7 @@ pub fn timer_gate(
         let Some(state) = procs.iter().find(|state| state.aspace == aspace) else {
             return TimerGate::Ignored;
         };
-        let ignored = match state.actions[sig as usize] {
-            Disposition::Ignore => true,
-            Disposition::Default => default_action(sig) == DefaultAction::Ignore,
-            Disposition::Handler { .. } => false,
-        };
-        if ignored {
+        if ignores(state.actions[sig as usize], sig) && !threads[target].holds(sig) {
             return TimerGate::Ignored;
         }
         let pending = if thread_directed {
@@ -175,10 +171,17 @@ pub(super) fn send_checked(
         ..info
     };
 
+    // Who it is from, for the log: what a program says of itself is not asked.
+    let by = match (caller, info.code) {
+        (KERNEL_TASK, SI_TIMER) => 0,
+        (KERNEL_TASK, _) => tgid_of(info.pid),
+        _ => tgid_of(caller),
+    };
     let disposition = with_signals(aspace, |state| state.actions[sig as usize]);
+    let mut does_nothing = ignores(disposition, sig);
     match sig {
         SIGKILL => {
-            crate::task::procexit::note_signal(aspace, sig, tgid_of(info.pid));
+            crate::task::procexit::note_signal(aspace, sig, by);
             kill_process(aspace, 128 + sig as u64);
             return Ok(());
         }
@@ -193,21 +196,27 @@ pub(super) fn send_checked(
             continue_process(aspace);
             // The resume always happens; a *caught* `SIGCONT` then also runs
             // its handler, which is why the default case stops here.
-            if !matches!(disposition, Disposition::Handler { .. }) {
-                return Ok(());
-            }
+            does_nothing = !matches!(disposition, Disposition::Handler { .. });
         }
         _ => {}
     }
 
-    let ignored = match disposition {
-        Disposition::Ignore => true,
-        Disposition::Default => default_action(sig) == DefaultAction::Ignore,
-        Disposition::Handler { .. } => false,
+    let taker = match scope {
+        Scope::Thread => with_thread(target, |thread| thread.takes(sig)).then_some(target),
+        Scope::Process => eligible_thread(aspace, target, sig),
     };
+    if let Some(waiter) = taker {
+        if with_thread(waiter, |thread| thread.hand(sig, info)) {
+            // It has the signal, whatever that would have done.
+            wake_blocked_thread(waiter);
+            return Ok(());
+        }
+    }
+    // One that does nothing is over where a thread lets it through. Where all
+    // block it, it is kept: one may take it, or the process stop ignoring it.
     // `SIGCHLD` is recorded even under its default-ignore disposition: it is
     // the observable child-exit event, and `wait4` keeps using its own queue.
-    if ignored && sig != SIGCHLD {
+    if does_nothing && sig != SIGCHLD && taker.is_some() {
         return Ok(());
     }
 
@@ -218,9 +227,13 @@ pub(super) fn send_checked(
             DefaultAction::Term | DefaultAction::Core
         )
     {
-        crate::task::procexit::note_signal(aspace, sig, tgid_of(info.pid));
+        crate::task::procexit::note_signal(aspace, sig, by);
     }
-    let Some(taker) = queue(aspace, target, sig, info, scope) else {
+    // The kernel may send in interrupt context, but a message queue's notice
+    // comes from a call that sends a message.
+    let may_grow = caller != KERNEL_TASK || info.code == SI_MESGQ;
+    queue(aspace, target, sig, info, scope, may_grow)?;
+    let Some(taker) = taker else {
         // Queued, but every thread that could take it blocks it for now.
         return Ok(());
     };
@@ -232,7 +245,7 @@ pub(super) fn send_checked(
     }
     // Only a handler (or a term/core default) can run user code, so only those
     // interrupt a blocking syscall. `SIGCHLD` with default ignore stays quiet.
-    if !ignored {
+    if !does_nothing {
         wake_blocked_thread(taker);
     }
     Ok(())
@@ -247,38 +260,44 @@ fn live_thread_of(tasks: &[Option<Task>; MAX_TASKS], aspace: AddressSpace) -> Op
     })
 }
 
-/// Put `sig` in the pending set `scope` names and return the thread that
-/// should be woken for it: `target` itself for a thread-directed signal
-/// (`None` while that thread blocks it), and for a process-directed one the
-/// target thread if it may take the signal, else the first thread of the
-/// process that may (`None` when all block it: it waits in the shared set
-/// until one unblocks).
+/// Put `sig` in the pending set `scope` names. [`SignalError::Full`] when it does
+/// not fit, which the sender of a `kill` is not told, as on Linux. Only where it
+/// `may_grow` does the process's list do so ([`put`]).
 fn queue(
     aspace: AddressSpace,
     target: usize,
     sig: u8,
     info: SigInfo,
     scope: Scope,
-) -> Option<usize> {
-    match scope {
-        Scope::Thread => with_thread(target, |thread| {
-            thread.pending |= bit(sig);
-            thread.infos[sig as usize] = info;
-            (thread.blocked & bit(sig) == 0).then_some(target)
-        }),
-        Scope::Process => {
-            with_signals(aspace, |state| {
-                state.pending |= bit(sig);
-                state.infos[sig as usize] = info;
-            });
-            eligible_thread(aspace, target, sig)
-        }
+    may_grow: bool,
+) -> Result<(), SignalError> {
+    let put = || {
+        with_both(aspace, target, |state, thread| {
+            let thread = (scope == Scope::Thread).then_some(thread);
+            put(state, thread, sig, info, may_grow)
+        })
+    };
+    if put() {
+        return Ok(());
     }
+    // What was sent to threads that ended meanwhile makes room.
+    let threads = threads_of(aspace);
+    with_process(aspace, |state, all| {
+        drop_dead(state, |of| {
+            threads.iter().any(|slot| all[slot].generation == of)
+        })
+    });
+    if put() || info.code == SI_USER {
+        return Ok(());
+    }
+    Err(SignalError::Full)
 }
 
 /// The thread a process-directed `sig` should go to: `preferred` if it is live
-/// and does not block `sig`, else the lowest live slot of the process that does
-/// not (Linux's `complete_signal`, which also tries the target thread first).
+/// and takes `sig` (does not block it, or waits for it), else a live thread of
+/// the process that waits for it, else the lowest that does not block it
+/// (Linux's `complete_signal` also tries the target thread first). `None` when
+/// all block it: it waits in the shared set until one unblocks or takes it.
 fn eligible_thread(aspace: AddressSpace, preferred: usize, sig: u8) -> Option<usize> {
     let mut slots = SlotList::new();
     let preferred_live;
@@ -297,11 +316,14 @@ fn eligible_thread(aspace: AddressSpace, preferred: usize, sig: u8) -> Option<us
         }
     }
     peek(|_, threads| {
-        let takes = |slot: usize| threads[slot].blocked & bit(sig) == 0;
-        if preferred_live && takes(preferred) {
+        if preferred_live && threads[preferred].takes(sig) {
             return Some(preferred);
         }
-        slots.iter().find(|&slot| takes(slot))
+        let waits = |&slot: &usize| threads[slot].awaits(sig);
+        let others = || slots.iter();
+        others()
+            .find(waits)
+            .or_else(|| others().find(|&slot| threads[slot].takes(sig)))
     })
 }
 

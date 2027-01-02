@@ -12,6 +12,8 @@ delivery.
 | `kernel/src/task/signal.rs` (+ `signal/*.rs`) | Signal state, delivery, frames, `SIGSEGV` hook; constants, types, control, frames, delivery in submodules |
 | `kernel/src/ipc/channels.rs` | `MESSENGER` queue over the same primitive |
 | `kernel/src/process/linux/sig.rs` | `rt_sigaction` family |
+| `kernel/src/process/linux/siginfo.rs` | `rt_sigqueueinfo`, `rt_tgsigqueueinfo`, `rt_sigtimedwait` |
+| `idl/signal.midl`, `kernel/src/ipc/kernel_services/signal.rs` | The same for native programs, through Messenger |
 | `kernel/src/process/linux/futex.rs` | `futex` dispatch |
 
 **WaitQueue model** (`wait.rs`, issue #57)
@@ -80,6 +82,25 @@ delivery.
   `FRAME_DEFER_LIMIT` ticks (core audit H13). `SIGCHLD` is recorded even
   under its default-ignore disposition (`post_sigchld`).
 
+**Queued signals, and taking one** (`signal/{pend,accept}.rs`)
+
+- A real-time signal (32 and up) waits as often as it was sent, oldest first. The
+  pending bit and `infos[sig]` are the first one's; those behind it are in
+  `Signals::further`, each marked with the generation of the thread it is for, at
+  most 512 (`QUEUED_MAX`) for a process. Then `sigqueue` answers `EAGAIN`, and a
+  `kill` is lost without a word, as on Linux. A standard signal waits once, with
+  the `siginfo` it came with first.
+- `SigInfo` says who sent a signal: the process and its real user, which the
+  kernel fills in. On Linux the receiver of a `sigqueue` has the sender's word
+  for it; here only a program that signals itself may say anything else.
+- `rt_sigtimedwait`, and `Take` of `os.lazy.signal.v1`, take a signal without a
+  handler. What the thread waits for (`ThreadSig::waiting`) wakes it although it is
+  blocked. A signal that the target blocks or waits for is kept even when it is
+  ignored; setting a signal to be ignored forgets every one that waits.
+- `os.lazy.signal.v1` is for native programs, which have no handlers: they hold
+  signals back and take them. It uses the same functions, and who may signal whom
+  is the same rule (`signal/send.rs`).
+
 **Delivery boundaries**
 
 | Boundary | Path | Covers |
@@ -144,8 +165,8 @@ delivery.
 
 **Status.** Working: `kill`/`tkill`/`tgkill`, masks, alt stacks, handlers,
 `SIGSEGV` on unresolvable faults, stop/cont, `SIGCHLD` to `wait4`, per-thread
-masks and thread-directed signals. Missing: `sigqueue` payloads,
-`rt_sigtimedwait`, `SIGTTIN`/`SIGTTOU`. Tests: the signal suite
+masks and thread-directed signals, `sigqueue` and `sigtimedwait`. Missing:
+`SIGTTIN`/`SIGTTOU`. Tests: the signal suite
 (`signal_suite/`) and `linux_compat_suite/threadsig*` (per-thread masks,
 `tgkill` targeting, process signals landing on an unblocked thread, wake
 targeting, `rt_sigpending`, faults, group exit, slot recycling, a 3000-signal

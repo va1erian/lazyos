@@ -72,6 +72,7 @@ Kernel ACL scopes (interfaces no service receives) have no module.
 | [`sys::messenger_registry`](#sysmessenger_registry) | `os.lazy.messenger.registry.v1` |
 | [`sys::shell`](#sysshell) | `os.lazy.shell.v1` |
 | [`sys::shm`](#sysshm) | `os.lazy.shm.v1` |
+| [`sys::signal`](#syssignal) | `os.lazy.signal.v1` |
 | [`sys::sysmond`](#syssysmond) | `os.lazy.sysmond.v1` |
 | [`sys::timed`](#systimed) | `os.lazy.timed.v1` |
 | [`sys::messenger_topics`](#sysmessenger_topics) | `os.lazy.messenger.topics.v1` |
@@ -901,6 +902,22 @@ POSIX shared memory by name (`docs/architecture/shared-memory.md`). The
 | `set_mode(name, mode)` | `SetMode(name: String, mode: U32) -> ()` | Change the permission bits; the owner's to do. |
 | `remove(name)` | `Remove(name: String) -> ()` | Take the name away. Programs that have the object open or mapped keep |
 | `new_object_info()` | struct `ObjectInfo` | a `ObjectInfo` at its zero value |
+
+## `sys::signal`
+
+Interface `os.lazy.signal.v1`, source [`signal.rhai`](signal.rhai).
+
+Signals (`docs/architecture/wait-signals.md`): sending one with a value, and
+
+| Function | IDL | About |
+|---|---|---|
+| `send(pid, signal, value)` | `Send(pid: U32, signal: U32, value: U64) -> ()` | Send `signal` with `value` to process `pid`. Signal 0 only asks whether |
+| `send_to_thread(pid, tid, signal, value)` | `SendToThread(pid: U32, tid: U32, signal: U32, value: U64) -> ()` | The same to thread `tid` of process `pid` alone. |
+| `hold(signals)` | `Hold(signals: U64) -> (before: U64)` | Hold back `signals` too. The answer is what the calling thread held back |
+| `release(signals)` | `Release(signals: U64) -> (before: U64)` | Let `signals` through again. What waited has its effect at once. |
+| `waiting()` | `Waiting() -> (signals: U64)` | The signals that are held back and wait for the calling thread or its |
+| `take(signals, wait_ms)` | `Take(signals: U64, wait_ms: U32) -> (taken: Taken)` | Take one of `signals`, the lowest first. While there is none the call |
+| `new_taken()` | struct `Taken` | a `Taken` at its zero value |
 
 ## `sys::sysmond`
 
