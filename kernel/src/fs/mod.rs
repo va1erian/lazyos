@@ -43,6 +43,7 @@ mod abi_rename;
 pub mod boot_image;
 pub mod bootcfg;
 mod coherence;
+pub mod copy;
 pub mod ext2;
 pub mod fallible;
 pub mod fat;

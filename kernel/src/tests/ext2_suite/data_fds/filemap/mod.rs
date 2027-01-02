@@ -45,7 +45,7 @@ pub(super) const SYS_FALLOCATE: u64 = 285;
 /// Where the cases map: well inside the mmap region.
 pub(super) const BASE: u64 = process::linux::MMAP_BASE + 0x800_0000;
 
-pub(super) fn sys6(nr: u64, args: [u64; 6]) -> u64 {
+pub(in crate::tests) fn sys6(nr: u64, args: [u64; 6]) -> u64 {
     process::linux::dispatch_args6_for_test(nr, args)
 }
 
@@ -86,7 +86,7 @@ pub(super) fn pattern(len: usize, seed: u8) -> Vec<u8> {
 }
 
 /// An address space the cases map into.
-pub(super) struct Space {
+pub(in crate::tests) struct Space {
     pub(super) table: crate::mem::AddressSpace,
     boot: crate::mem::AddressSpace,
 }

@@ -235,6 +235,38 @@ Returns `()`.
 let result = sys::vfs::close_fifo(fd);
 ```
 
+### `copy_range(source, source_at, target, target_at, length)`
+
+`CopyRange(source: String, source_at: U64, target: String, target_at: U64, length: U64) -> (copied: U64)`
+
+Copy `length` bytes at `source_at` of the file `source` to `target_at` of
+the file `target`, which must be there and may be longer: to copy a
+whole file, make an empty one first. Links are followed. The answer is
+how many bytes went, which may be fewer than asked for: where `source`
+ends, after about 2 GiB, and where something failed on the way (a full
+disk), which the next call tells. Ask again for the rest until it is 0. The
+caller needs read permission to the one and write permission to the
+other. `EISDIR` and `EINVAL` for what is no file, `EINVAL` also for a
+range that overlaps its own copy, or that may (two names with a `~` on a
+FAT volume), `EOVERFLOW` and `EFBIG` for one that
+goes past the largest offset.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `source` | `String` | string |
+| `source_at` | `U64` | int |
+| `target` | `String` | string |
+| `target_at` | `U64` | int |
+| `length` | `U64` | int |
+
+Returns `copied`: `U64` (int).
+
+```rhai
+let result = sys::vfs::copy_range(source, source_at, target, target_at, length);
+```
+
 ## Types
 
 ### `NodeInfo`

@@ -1752,7 +1752,7 @@ syscalls/connect02	CONF	connect02.c:53: TCONF: socket(10, 1, 6) failed: EAFNOSUP
 syscalls/connect03	BROK	connect03.c:58: TBROK: seteuid(65534) failed: EPERM (1)
 syscalls/copy_file_range01	BROK	tst_device.c:450: TBROK: Failed to acquire device
 syscalls/copy_file_range02	BROK	tst_device.c:450: TBROK: Failed to acquire device
-syscalls/copy_file_range03	BROK	copy_file_range03.c:42: TBROK: copy_file_range unexpectedly failed: ENOSYS (38)
+syscalls/copy_file_range03	PASS
 syscalls/creat01	PASS
 syscalls/creat03	PASS
 syscalls/creat04	PASS
@@ -2791,20 +2791,20 @@ syscalls/semop04	BROK	semop04.c:68: TBROK: semget(9142, 1, 3b6) failed: ENOSYS (
 syscalls/semop05	FAIL	semget failed, errno = 38
 syscalls/send01	TIMEOUT
 syscalls/send02	TIMEOUT
-syscalls/sendfile02	FAIL	sendfile02.c:65: TFAIL: sendfile() failed to return expected value, expected: 26, got: -1
-syscalls/sendfile02_64	FAIL	sendfile02.c:65: TFAIL: sendfile() failed to return expected value, expected: 26, got: -1
-syscalls/sendfile03	FAIL	sendfile03.c:51: TFAIL: sendfile(..) with out_fd=-1 expected EBADF: EINVAL (22)
-syscalls/sendfile03_64	FAIL	sendfile03.c:51: TFAIL: sendfile(..) with out_fd=-1 expected EBADF: EINVAL (22)
-syscalls/sendfile04	FAIL	sendfile04.c:60: TFAIL: sendfile(..) with pass_mapped_buffer, protection=0 expected EFAULT: EINVAL (22)
-syscalls/sendfile04_64	FAIL	sendfile04.c:60: TFAIL: sendfile(..) with pass_mapped_buffer, protection=0 expected EFAULT: EINVAL (22)
+syscalls/sendfile02	PASS
+syscalls/sendfile02_64	PASS
+syscalls/sendfile03	PASS
+syscalls/sendfile03_64	PASS
+syscalls/sendfile04	PASS
+syscalls/sendfile04_64	PASS
 syscalls/sendfile05	PASS
 syscalls/sendfile05_64	PASS
-syscalls/sendfile06	FAIL	sendfile06.c:50: TFAIL: sendfile() failed to return expected value, expected: 26, got: -1
-syscalls/sendfile06_64	FAIL	sendfile06.c:50: TFAIL: sendfile() failed to return expected value, expected: 26, got: -1
+syscalls/sendfile06	PASS
+syscalls/sendfile06_64	PASS
 syscalls/sendfile07	BROK	sendfile07.c:29: TBROK: socketpair(1, 2050, 0, 0x..) failed: EINVAL (22)
 syscalls/sendfile07_64	BROK	sendfile07.c:29: TBROK: socketpair(1, 2050, 0, 0x..) failed: EINVAL (22)
-syscalls/sendfile08	BROK	sendfile08.c:34: TBROK: sendfile() failed: EINVAL (22)
-syscalls/sendfile08_64	BROK	sendfile08.c:34: TBROK: sendfile() failed: EINVAL (22)
+syscalls/sendfile08	PASS
+syscalls/sendfile08_64	PASS
 syscalls/sendfile09	CONF	sendfile09.c:44: TCONF: Test on large file needs 5G free space
 syscalls/sendfile09_64	CONF	sendfile09.c:44: TCONF: Test on large file needs 5G free space
 syscalls/sendmmsg01	TIMEOUT

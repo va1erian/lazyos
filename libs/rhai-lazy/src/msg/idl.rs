@@ -4851,6 +4851,16 @@ pub static INTERFACES: &[Interface] = &[
                 returns: &[],
                 objects: &[],
             },
+            Method {
+                name: "CopyRange",
+                id: 660551401,
+                oneway: false,
+                event: false,
+                doc: "Copy `length` bytes at `source_at` of the file `source` to `target_at` of\nthe file `target`, which must be there and may be longer: to copy a\nwhole file, make an empty one first. Links are followed. The answer is\nhow many bytes went, which may be fewer than asked for: where `source`\nends, after about 2 GiB, and where something failed on the way (a full\ndisk), which the next call tells. Ask again for the rest until it is 0. The\ncaller needs read permission to the one and write permission to the\nother. `EISDIR` and `EINVAL` for what is no file, `EINVAL` also for a\nrange that overlaps its own copy, or that may (two names with a `~` on a\nFAT volume), `EOVERFLOW` and `EFBIG` for one that\ngoes past the largest offset.",
+                params: &[Field { name: "source", id: 1, ty: Ty::String }, Field { name: "source_at", id: 2, ty: Ty::U64 }, Field { name: "target", id: 3, ty: Ty::String }, Field { name: "target_at", id: 4, ty: Ty::U64 }, Field { name: "length", id: 5, ty: Ty::U64 }],
+                returns: &[Field { name: "copied", id: 1, ty: Ty::U64 }],
+                objects: &[],
+            },
         ],
         structs: &[
             Struct {

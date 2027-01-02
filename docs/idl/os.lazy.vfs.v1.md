@@ -35,6 +35,7 @@ filesystem waits for a disk.
 | ReadFifo | 1055862551 | sync | `(fd: U32, max: U32) -> (data: Bytes)` |
 | WriteFifo | 351853666 | sync | `(fd: U32, data: Bytes) -> ()` |
 | CloseFifo | 306294713 | sync | `(fd: U32) -> ()` |
+| CopyRange | 660551401 | sync | `(source: String, source_at: U64, target: String, target_at: U64, length: U64) -> (copied: U64)` |
 
 ## Service
 
@@ -54,6 +55,7 @@ filesystem waits for a disk.
 | ReadFifo | this interface | - | 30000 ms | never |
 | WriteFifo | this interface | - | 30000 ms | never |
 | CloseFifo | this interface | - | 30000 ms | never |
+| CopyRange | this interface | - | 30000 ms | never |
 
 ## struct `NodeInfo`
 

@@ -2,7 +2,8 @@
 
 **What it is.** A few Messenger interfaces answered by the kernel, inside the
 caller's own call, instead of by a service task: `os.lazy.vfs.v1` (files by path:
-symbolic links and what goes with them, and [FIFOs](fifos.md)),
+symbolic links and what goes with them, [FIFOs](fifos.md), and
+[copies from file to file](filesystem.md)),
 `os.lazy.identity.v1` (the caller's own ids, [identity.md](identity.md)),
 `os.lazy.process.v1` (the processes of the system, [procfs.md](procfs.md)),
 `os.lazy.memory.v1` (keeping the caller's own memory in,
@@ -25,6 +26,7 @@ of changes to files, [file-watches.md](file-watches.md)).
 | `kernel/src/ipc/kernel_services/memory.rs`, `idl/memory.midl` | The methods: one `mem::locking` call each |
 | `kernel/src/ipc/kernel_services/shm.rs`, `idl/shm.midl` | The same for the files of `/dev/shm` |
 | `kernel/src/ipc/kernel_services/mqueue.rs`, `idl/mqueue.midl` | POSIX message queues: one `ipc::mqueue` call each |
+| `kernel/src/ipc/kernel_services/vfs/copy.rs` | `CopyRange`: one `fs::copy` call |
 | `kernel/src/ipc/kernel_services/fswatch.rs`, `idl/fswatch.midl` | File watches: a descriptor in the caller's own table, and one `fs::watch` call each |
 | `kernel/src/ipc/channels/served.rs` | A channel whose far side is a kernel function |
 | `kernel/src/tests/ipc_channel_suite/served.rs` | The channel's tests and soak |

@@ -9,10 +9,10 @@ use crate::ipc::credentials::Whose;
 use crate::process::linux::cwd::{self, AT_FDCWD};
 use crate::process::linux::errno::{self, err, EPERM};
 use crate::process::linux::{
-    attr, creds, dents, enosys, epoll, extra, fd, fifos, filerw, filesys, futex, inotify, io, iov,
-    libpath, links, locks, mem, memfd, memlock, misc, mmapvfs, mqueue, mremap, msgio, pathops,
-    pipes, procattr, procctl, resources, robust, schedattr, schedcalls, select, sendfile, sig,
-    socket, stat, statx, time, timers, wait,
+    attr, creds, dents, enosys, epoll, extra, fd, fifos, filecopy, filerw, filesys, futex, inotify,
+    io, iov, libpath, links, locks, mem, memfd, memlock, misc, mmapvfs, mqueue, mremap, msgio,
+    pathops, pipes, procattr, procctl, resources, robust, schedattr, schedcalls, select, sendfile,
+    sig, socket, stat, statx, time, timers, wait,
 };
 use crate::task;
 
@@ -264,6 +264,7 @@ fn dispatch_extra(nr: u64, args: [u64; 6]) -> Option<u64> {
         314 => schedattr::sys_sched_setattr(a1, a2, a3),
         315 => schedattr::sys_sched_getattr(a1, a2, a3, a4),
         316 => pathops::sys_renameat2(a1, a2, a3, a4, a5),
+        326 => filecopy::sys_copy_file_range(a1, a2, a3, a4, a5, a6),
         _ => return None,
     })
 }

@@ -1048,6 +1048,7 @@ Files by path, for what the native file calls do not cover
 | `read_fifo(fd, max)` | `ReadFifo(fd: U32, max: U32) -> (data: Bytes)` | Take up to `max` bytes (4096 at most) out of a FIFO in the caller's |
 | `write_fifo(fd, data)` | `WriteFifo(fd: U32, data: Bytes) -> ()` | Put `data` (4096 bytes at most, `EMSGSIZE` above that) into a FIFO in |
 | `close_fifo(fd)` | `CloseFifo(fd: U32) -> ()` | Close a FIFO in the caller's descriptor table, however it was opened. |
+| `copy_range(source, source_at, target, target_at, length)` | `CopyRange(source: String, source_at: U64, target: String, target_at: U64, length: U64) -> (copied: U64)` | Copy `length` bytes at `source_at` of the file `source` to `target_at` of |
 | `new_node_info()` | struct `NodeInfo` | a `NodeInfo` at its zero value |
 
 - `NODE_KIND` = the `NodeKind` variants; `NODE_KIND_FILE`, `NODE_KIND_DIRECTORY`, `NODE_KIND_SYMLINK`, `NODE_KIND_FIFO`

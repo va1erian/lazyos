@@ -251,9 +251,10 @@ extern "C" fn pinger() -> ! {
     }
 }
 
-/// [`SOAK_ROUNDS`] rounds of: wake the thread, sleep 200 µs. The thread
-/// runs and parks, then nothing is runnable until the deadline, so every
-/// round switches into the idle context and out again.
+/// [`SOAK_ROUNDS`] rounds of: wake the thread, sleep until it ran and parked
+/// again, then sleep 200 µs. Nothing is runnable during that second sleep,
+/// however long the thread took (on a slow machine more than the first), so
+/// every round switches into the idle context and out again.
 fn switch_soak() -> Result<(), String> {
     fresh();
     THREAD_RUNS.store(0, Ordering::Relaxed);
@@ -303,6 +304,7 @@ fn soak_rounds(thread: usize) -> Result<(), String> {
             THREAD_RUNS.load(Ordering::Relaxed) > runs,
             "round {round}: the thread never ran"
         );
+        nap_ns(200_000);
     }
     let idled = idle::probe::loops() - loops;
     crate::trace::test!(

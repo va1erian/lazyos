@@ -167,6 +167,16 @@ linux_sendfile_pipe_to_pipe_copies_and_accounts trusted hands the syscall surfac
 linux_sendfile_rejects_positional_and_bad_descriptors trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_sendfile_refuses_nonblocking_stream_destination trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_sendfile_soak_cycles_no_leaks trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_copy_file_range trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_copy_file_range_refusals trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_copy_file_range_onto_itself trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_sendfile_of_files trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_sendfile_to_a_full_pipe trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_sendfile_to_whole_messages trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_sendfile_of_a_stream trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_copy_names_on_fat linux-abi the Linux personality has no WebAssembly ABI backend
+linux_vfs_service_copy_range trusted hands the syscall surface kernel buffers, and needs linux-abi too
+linux_copy_file_range_soak trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_sched_getaffinity_reports_one_cpu trusted hands the syscall surface kernel buffers, and needs linux-abi too
 linux_sched_getaffinity_short_buffers linux-abi the Linux personality has no WebAssembly ABI backend
 linux_sched_getaffinity_soak_bounds trusted hands the syscall surface kernel buffers, and needs linux-abi too

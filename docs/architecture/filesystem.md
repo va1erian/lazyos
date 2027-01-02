@@ -31,6 +31,7 @@ synthetic paths (`/dev`, `/proc`, `/etc`, `/bin`) stay in `process/linux`.
 | `kernel/src/fs/overlay.rs` | Copy-up overlay for the Linux ABI root (issue #136) |
 | `kernel/src/fs/openfile.rs` | Open files on `/data` for Linux descriptors: in-place I/O, follow renames, unlink-while-open (issue #334) |
 | `libs/fhs/` | Every well-known path as a constant (`bin`, `etc`, `share`, `system`, `mount`, `state`, `boot`, `docs`) |
+| `kernel/src/fs/copy.rs` | Copies from file to file, see below |
 | `kernel/src/fs/vfs/mountops.rs` | Whole-mount operations: `flush`, `sync_all`, `statfs`, `mount_point` |
 
 **VFS semantics** (`vfs.rs`, issue #98)
@@ -643,6 +644,21 @@ file):
 shutdown path flush every mount (`Vfs::sync_all`). Open, write, close, unlink
 cycles are soaked in the kernel suite (`linux_data_soak_*`) and must return every
 block, inode, descriptor and registry entry.
+
+**Copies inside the kernel** (`fs/copy.rs`). `copy_file_range`
+(`process/linux/filecopy.rs`), `sendfile` and, for native programs, `CopyRange`
+of `os.lazy.vfs.v1` move bytes from one open file to another, 256 KiB at a time,
+without a program's memory in between. Between two pieces interrupts and other
+tasks get their turn, and a task that is being ended stops. One that serves a
+disk gives no turn and copies one piece a call, or it could wait for itself. The files may lie on
+different filesystems, and a memfd is as good as a file. Access was decided when
+the files were opened, and `CopyRange` opens both as the caller. A range is not
+copied onto a part of itself; on a FAT volume, where a file is known by its name
+only, two names that may be one file count as one. What goes to a pipe that does not wait and has no
+room stays in the file. A file that was read as a whole when it was opened (the
+recovery layout) is a source for `sendfile` only. Tests: `linux_copy_file_range*`,
+`linux_sendfile*` and `linux_vfs_service_copy_range`
+(`tests/ext2_suite/data_fds/copying.rs` and `copying/`).
 
 **Backends**
 

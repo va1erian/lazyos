@@ -174,6 +174,13 @@ pub const METHOD_CLOSEFIFO_DEADLINE: libmessenger::client::Deadline = libmesseng
 /// Whether a client resends `CloseFifo` to a restarted service after the peer died
 /// handling it (`retry` in the `.midl`; `Never` unless stated).
 pub const METHOD_CLOSEFIFO_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
+/// `CopyRange` method id.
+pub const METHOD_COPYRANGE: u32 = 660551401;
+/// How long a client waits for `CopyRange`'s reply: at most 30000 ms (`deadline` in the `.midl`).
+pub const METHOD_COPYRANGE_DEADLINE: libmessenger::client::Deadline = libmessenger::client::Deadline::millis(30000);
+/// Whether a client resends `CopyRange` to a restarted service after the peer died
+/// handling it (`retry` in the `.midl`; `Never` unless stated).
+pub const METHOD_COPYRANGE_RETRY: libmessenger::client::Retry = libmessenger::client::Retry::Never;
 
 /// Make a symbolic link at `path` holding `target`, which is stored as
 /// given (1 to 4095 bytes) and need not name anything. `EEXIST` for a name
@@ -630,6 +637,84 @@ pub fn decode_close_fifo_args(body: &[u8]) -> Result<CloseFifoArgs, Error> {
     Ok(out)
 }
 
+/// Copy `length` bytes at `source_at` of the file `source` to `target_at` of
+/// the file `target`, which must be there and may be longer: to copy a
+/// whole file, make an empty one first. Links are followed. The answer is
+/// how many bytes went, which may be fewer than asked for: where `source`
+/// ends, after about 2 GiB, and where something failed on the way (a full
+/// disk), which the next call tells. Ask again for the rest until it is 0. The
+/// caller needs read permission to the one and write permission to the
+/// other. `EISDIR` and `EINVAL` for what is no file, `EINVAL` also for a
+/// range that overlaps its own copy, or that may (two names with a `~` on a
+/// FAT volume), `EOVERFLOW` and `EFBIG` for one that
+/// goes past the largest offset.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CopyRangeArgs {
+    pub source: alloc::string::String,
+    pub source_at: u64,
+    pub target: alloc::string::String,
+    pub target_at: u64,
+    pub length: u64,
+}
+
+pub fn encode_copy_range_args(value: &CopyRangeArgs) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.string(1, &value.source)?;
+    target.u64(2, value.source_at)?;
+    target.string(3, &value.target)?;
+    target.u64(4, value.target_at)?;
+    target.u64(5, value.length)?;
+    Ok(target.finish())
+}
+
+pub fn decode_copy_range_args(body: &[u8]) -> Result<CopyRangeArgs, Error> {
+    let mut out = CopyRangeArgs::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        match field.id {
+            1 => {
+                out.source = field.as_str()?.into();
+            }
+            2 => {
+                out.source_at = field.as_u64()?;
+            }
+            3 => {
+                out.target = field.as_str()?.into();
+            }
+            4 => {
+                out.target_at = field.as_u64()?;
+            }
+            5 => {
+                out.length = field.as_u64()?;
+            }
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CopyRangeReply {
+    pub copied: u64,
+}
+
+pub fn encode_copy_range_reply(value: &CopyRangeReply) -> Result<Vec<u8>, Error> {
+    let mut target = Encoder::new();
+    target.u64(1, value.copied)?;
+    Ok(target.finish())
+}
+
+pub fn decode_copy_range_reply(body: &[u8]) -> Result<CopyRangeReply, Error> {
+    let mut out = CopyRangeReply::default();
+    let mut decoder = Decoder::new(body);
+    while let Some(field) = decoder.next()? {
+        if field.id == 1 {
+            out.copied = field.as_u64()?;
+        }
+    }
+    Ok(out)
+}
+
 /// Every request of this interface that carries objects: its method id
 /// and the declared kinds, in object-list order.
 pub const DECLARED_OBJECTS: &[(u32, &[objects::Kind])] = &[
@@ -886,6 +971,35 @@ impl<T: libmessenger::client::Transport> Client<T> {
             ?;
         Ok(())
     }
+
+    /// Copy `length` bytes at `source_at` of the file `source` to `target_at` of
+    /// the file `target`, which must be there and may be longer: to copy a
+    /// whole file, make an empty one first. Links are followed. The answer is
+    /// how many bytes went, which may be fewer than asked for: where `source`
+    /// ends, after about 2 GiB, and where something failed on the way (a full
+    /// disk), which the next call tells. Ask again for the rest until it is 0. The
+    /// caller needs read permission to the one and write permission to the
+    /// other. `EISDIR` and `EINVAL` for what is no file, `EINVAL` also for a
+    /// range that overlaps its own copy, or that may (two names with a `~` on a
+    /// FAT volume), `EOVERFLOW` and `EFBIG` for one that
+    /// goes past the largest offset.
+    ///
+    /// Waits for the reply at most 30000 ms (`deadline` in the `.midl`); resent to a restarted service only if the request never left (`retry=never`).
+    pub fn copy_range(&self, source: &str, source_at: u64, target: &str, target_at: u64, length: u64) -> Result<u64, ClientError> {
+        self.copy_range_within(source, source_at, target, target_at, length, METHOD_COPYRANGE_DEADLINE)
+    }
+
+    /// [`Self::copy_range`] with the caller's deadline instead of the IDL's.
+    pub fn copy_range_within(&self, source: &str, source_at: u64, target: &str, target_at: u64, length: u64, within: libmessenger::client::Deadline) -> Result<u64, ClientError> {
+        let wire_body = encode_copy_range_args(&CopyRangeArgs { source: source.into(), source_at, target: target.into(), target_at, length }).map_err(ClientError::bad_request)?;
+        let wire_objects = Vec::new();
+        let wire_reply = self
+            .conn
+            .call(INTERFACE_ID, METHOD_COPYRANGE, wire_body, wire_objects, within, METHOD_COPYRANGE_RETRY)
+            ?;
+        let reply = decode_copy_range_reply(&wire_reply.body).map_err(ClientError::bad_reply)?;
+        Ok(reply.copied)
+    }
 }
 
 #[cfg(feature = "vfs_v1_server")]
@@ -948,6 +1062,19 @@ pub trait Server {
     /// Close a FIFO in the caller's descriptor table, however it was opened.
     /// `EBADF` for a descriptor of any other kind.
     fn close_fifo(&mut self, cx: &libmessenger::server::Caller, fd: u32) -> Result<(), libmessenger::server::Fault>;
+
+    /// Copy `length` bytes at `source_at` of the file `source` to `target_at` of
+    /// the file `target`, which must be there and may be longer: to copy a
+    /// whole file, make an empty one first. Links are followed. The answer is
+    /// how many bytes went, which may be fewer than asked for: where `source`
+    /// ends, after about 2 GiB, and where something failed on the way (a full
+    /// disk), which the next call tells. Ask again for the rest until it is 0. The
+    /// caller needs read permission to the one and write permission to the
+    /// other. `EISDIR` and `EINVAL` for what is no file, `EINVAL` also for a
+    /// range that overlaps its own copy, or that may (two names with a `~` on a
+    /// FAT volume), `EOVERFLOW` and `EFBIG` for one that
+    /// goes past the largest offset.
+    fn copy_range(&mut self, cx: &libmessenger::server::Caller, source: alloc::string::String, source_at: u64, target: alloc::string::String, target_at: u64, length: u64) -> Result<u64, libmessenger::server::Fault>;
 }
 
 #[cfg(feature = "vfs_v1_server")]
@@ -1021,6 +1148,12 @@ pub fn dispatch<S: Server>(server: &mut S, message: &impl libmessenger::server::
                 return libmessenger::server::bad_request(id, method);
             };
             libmessenger::server::finish(id, method, server.close_fifo(&cx, args.fd), |()| Ok(Vec::new()))
+        }
+        METHOD_COPYRANGE if id == INTERFACE_ID => {
+            let Ok(args) = message.decode(libmessenger::server::no_objects(decode_copy_range_args)) else {
+                return libmessenger::server::bad_request(id, method);
+            };
+            libmessenger::server::finish(id, method, server.copy_range(&cx, args.source, args.source_at, args.target, args.target_at, args.length), |value| encode_copy_range_reply(&CopyRangeReply { copied: value }))
         }
         _ if id == INTERFACE_ID => libmessenger::server::unknown_method(id, method),
         _ => libmessenger::server::wrong_interface(id, method),
