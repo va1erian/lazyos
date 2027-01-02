@@ -41,6 +41,7 @@ pub mod shared_va;
 pub mod slots;
 pub mod stats;
 pub mod syscalls;
+pub mod sysv;
 pub mod tool;
 pub mod topics;
 pub mod unix;

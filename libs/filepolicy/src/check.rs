@@ -39,7 +39,7 @@ fn split(path: &str) -> Option<Vec<&str>> {
 
 /// What every confined task may do without a rule: the data devices and the
 /// fabricated `/proc` (the machine and the task's own process: the kernel shows
-/// a confined task no other).
+/// a confined task no other), less the System V objects.
 /// `segments` are the path's.
 pub fn baseline(segments: &[&str], access: Access) -> bool {
     let writing = access == Access::Write;
@@ -50,6 +50,9 @@ pub fn baseline(segments: &[&str], access: Access) -> bool {
         ["dev"] | ["proc"] => !writing,
         ["dev", "null" | "zero" | "full"] => true,
         ["dev", "random" | "urandom"] => !writing,
+        // The System V objects of every program, by number: what stands for
+        // them is no fabricated file (docs/architecture/sysv-ipc.md).
+        ["proc", "sysvipc", ..] => false,
         ["proc", ..] => !writing,
         _ => false,
     }

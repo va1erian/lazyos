@@ -19,6 +19,7 @@ mod image_native;
 mod killed;
 mod lifecycle;
 pub(in crate::tests) mod locking;
+mod meanwhile;
 // The table entries above a leaf are the x86-64 walk's (`tests::x86::pte`).
 #[cfg(target_arch = "x86_64")]
 mod parents;
@@ -92,7 +93,7 @@ pub(in crate::tests) struct Space {
 }
 
 impl Space {
-    pub(super) fn new() -> Result<Space, String> {
+    pub(in crate::tests) fn new() -> Result<Space, String> {
         let table = mem::new_user_table().ok_or("new_user_table failed")?;
         Ok(Space {
             table,
@@ -100,20 +101,24 @@ impl Space {
         })
     }
 
-    pub(super) fn child(&self, table: crate::mem::AddressSpace) -> Space {
+    pub(in crate::tests) fn table(&self) -> crate::mem::AddressSpace {
+        self.table
+    }
+
+    pub(in crate::tests) fn child(&self, table: crate::mem::AddressSpace) -> Space {
         Space {
             table,
             boot: self.boot,
         }
     }
 
-    pub(super) fn enter(&self) {
+    pub(in crate::tests) fn enter(&self) {
         mem::switch_to(self.table);
     }
 
     /// Touch the page at `va` the way the CPU would: a missing page takes the
     /// demand fault, a store to a read-only one the copy-on-write fault.
-    pub(super) fn touch(&self, va: u64, write: bool) -> Result<(), String> {
+    pub(in crate::tests) fn touch(&self, va: u64, write: bool) -> Result<(), String> {
         let page = va & !(PAGE_SIZE - 1);
         for _ in 0..3 {
             match leaf_at(self.table, page) {
@@ -139,11 +144,11 @@ impl Space {
         Err(format!("{va:#x} never settled"))
     }
 
-    pub(super) fn can_touch(&self, va: u64, write: bool) -> bool {
+    pub(in crate::tests) fn can_touch(&self, va: u64, write: bool) -> bool {
         self.touch(va, write).is_ok()
     }
 
-    pub(super) fn load(&self, va: u64, len: usize) -> Result<Vec<u8>, String> {
+    pub(in crate::tests) fn load(&self, va: u64, len: usize) -> Result<Vec<u8>, String> {
         let mut out = Vec::with_capacity(len);
         for index in 0..len {
             let at = va + index as u64;
@@ -157,7 +162,7 @@ impl Space {
         Ok(out)
     }
 
-    pub(super) fn store(&self, va: u64, bytes: &[u8]) -> Result<(), String> {
+    pub(in crate::tests) fn store(&self, va: u64, bytes: &[u8]) -> Result<(), String> {
         for (index, byte) in bytes.iter().enumerate() {
             let at = va + index as u64;
             self.touch(at, true)?;
@@ -172,7 +177,7 @@ impl Space {
         Ok(())
     }
 
-    pub(super) fn entry(&self, va: u64) -> Option<crate::mem::aspace::Leaf> {
+    pub(in crate::tests) fn entry(&self, va: u64) -> Option<crate::mem::aspace::Leaf> {
         leaf_at(self.table, va)
     }
 }
@@ -279,6 +284,15 @@ pub(in crate::tests) const CASES: &[(&str, Test)] = &[
     (
         "linux_filemap_partial_unmap_and_mremap",
         lifecycle::partial_unmap_and_remap,
+    ),
+    (
+        "linux_filemap_mapped_over_meanwhile",
+        meanwhile::mapped_over,
+    ),
+    ("linux_filemap_moved_meanwhile", meanwhile::moved),
+    (
+        "linux_filemap_stores_after_a_move",
+        lifecycle::stores_after_a_move,
     ),
     ("linux_filemap_soak", lifecycle::leaks_nothing),
     (

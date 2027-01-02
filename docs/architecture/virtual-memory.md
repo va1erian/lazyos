@@ -93,6 +93,12 @@ Both ABIs share one layout (`process/layout.rs`) inside the private window
   a write the VMA does not permit. `mprotect` rewrites the PTE
   flags of the resident pages (a COW page that is still shared keeps its
   frame, see "Executable memory"). `munmap` drops VMAs and unmaps leaves.
+- What is mapped over something else (`MAP_FIXED`, `MREMAP_FIXED`, `SHM_REMAP`)
+  first takes that away, which can wait for the disk when it is a changed file.
+  Another thread may map something there meanwhile, so the range is looked at
+  again until it is empty (`mmapvfs::make_way`), and `mremap` also looks whether
+  its source is still the same. Nothing may wait between that and the new mapping:
+  pages left there would go on under its rights.
 - Native `sbrk` grows a `Heap` VMA, populated on first touch; shrinking removes
   and unmaps. It refuses growth past `NATIVE_HEAP_LIMIT` or over another
   mapping and returns `u64::MAX` on failure.

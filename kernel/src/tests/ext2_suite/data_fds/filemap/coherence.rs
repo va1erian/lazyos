@@ -9,7 +9,7 @@ use crate::fs::vfs::{Filesystem, Id};
 use crate::mem::PAGE_SIZE;
 
 /// The open file behind descriptor `fd`.
-fn file_of(fd: u64) -> Result<alloc::sync::Arc<crate::fs::openfile::OpenFile>, String> {
+pub(super) fn file_of(fd: u64) -> Result<alloc::sync::Arc<crate::fs::openfile::OpenFile>, String> {
     match task::fd_clone(fd as usize) {
         Some(task::Fd::Vfs { ref file }) => Ok(alloc::sync::Arc::clone(file)),
         _ => Err(format!("descriptor {fd} is not a VFS file")),

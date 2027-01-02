@@ -7,18 +7,37 @@
 use alloc::vec::Vec;
 
 use super::bumps::{robust_left, spend_robust};
-use super::{Task, TaskState, TASKS};
+use super::family::{leader_of, members};
+use super::{Task, TaskState, MAX_TASKS, TASKS};
+use crate::ipc::sysv::sem;
 use crate::mem::AddressSpace;
 use crate::process::linux::robust::release_dead;
 
 /// Give up the mutexes the finished task in `slot` held, if that is still to
 /// do. Its address space goes only when it is reaped.
 pub(super) fn release_robust(slot: usize) {
-    let held = match TASKS.lock()[slot].as_mut() {
-        Some(task) if task.state == TaskState::Done => take_robust(task),
-        _ => None,
+    let (held, ended) = {
+        let mut tasks = TASKS.lock();
+        let held = match tasks[slot].as_mut() {
+            Some(task) if task.state == TaskState::Done => take_robust(task),
+            _ => None,
+        };
+        (held, ended_process(&tasks, slot))
     };
     release_held(slot, held);
+    // So are the semaphores its process wanted back as they were.
+    if let Some(pid) = ended {
+        sem::process_gone(pid);
+    }
+}
+
+/// The process of the finished task in `slot`, if nothing of it runs any more.
+fn ended_process(tasks: &[Option<Task>; MAX_TASKS], slot: usize) -> Option<usize> {
+    let done = |task: &Task| task.state == TaskState::Done;
+    tasks[slot].as_ref().filter(|task| done(task))?;
+    members(tasks, slot)
+        .all(|other| tasks[other].as_ref().is_none_or(done))
+        .then(|| leader_of(tasks, slot))
 }
 
 /// [`release_robust`] for every finished thread of `aspace`, which an

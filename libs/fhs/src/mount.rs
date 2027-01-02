@@ -17,6 +17,10 @@ pub const SHM: &str = "/dev/shm";
 /// (`docs/architecture/message-queues.md`).
 pub const MQUEUE: &str = "/dev/mqueue";
 
+/// Where Linux lists the System V IPC objects (`ipc::sysv`). Nothing is mounted
+/// here: the files are made up, and a label's file rules name the objects by it.
+pub const SYSVIPC: &str = "/proc/sysvipc";
+
 /// The transitional `/data` tree (a directory on the OS volume, or the
 /// optional data disk). Nothing new is written there since F4 but `lazyrad`'s
 /// files (until it moves to the home); `confd` reads

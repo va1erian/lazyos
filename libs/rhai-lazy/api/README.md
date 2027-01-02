@@ -74,6 +74,7 @@ Kernel ACL scopes (interfaces no service receives) have no module.
 | [`sys::shm`](#sysshm) | `os.lazy.shm.v1` |
 | [`sys::signal`](#syssignal) | `os.lazy.signal.v1` |
 | [`sys::sysmond`](#syssysmond) | `os.lazy.sysmond.v1` |
+| [`sys::sysvipc`](#syssysvipc) | `os.lazy.sysvipc.v1` |
 | [`sys::timed`](#systimed) | `os.lazy.timed.v1` |
 | [`sys::messenger_topics`](#sysmessenger_topics) | `os.lazy.messenger.topics.v1` |
 | [`sys::shell_tray`](#sysshell_tray) | `os.lazy.shell.tray.v1` |
@@ -939,6 +940,41 @@ The system monitor service (issue #144): one live system-stats snapshot.
 |---|---|---|
 | `system/stats/memory` | `MemoryStats` | `on_stats_memory(handler)`, `subscribe_stats_memory()`, `publish_stats_memory(payload)` |
 | `system/stats/tasks` | `TasksStats` | `on_stats_tasks(handler)`, `subscribe_stats_tasks()`, `publish_stats_tasks(payload)` |
+
+## `sys::sysvipc`
+
+Interface `os.lazy.sysvipc.v1`, source [`sysvipc.rhai`](sysvipc.rhai).
+
+System V IPC (`docs/architecture/sysv-ipc.md`): the shared memory segments,
+
+| Function | IDL | About |
+|---|---|---|
+| `list(kind, from)` | `List(kind: ObjectKind, from: U32) -> (objects: Array<ObjectInfo>, next: U32)` | The objects of a kind whose place in the system's table is `from` or |
+| `describe(kind, id)` | `Describe(kind: ObjectKind, id: I32) -> (info: ObjectInfo)` | What the object is. |
+| `hand_over(kind, id, uid, gid, mode)` | `HandOver(kind: ObjectKind, id: I32, uid: U32, gid: U32, mode: U32) -> ()` | Give the object another owner, group and mode. |
+| `remove(kind, id)` | `Remove(kind: ObjectKind, id: I32) -> ()` | Take the object away. Calls that wait for it end with `EIDRM`. A segment |
+| `open_segment(key, size, mode, how)` | `OpenSegment(key: I32, size: U64, mode: U32, how: OpenMode) -> (id: I32)` | The id of the segment with `key`, which must have `size` bytes at least, |
+| `stat_segment(id)` | `StatSegment(id: I32) -> (info: SegmentInfo)` | What the segment is. |
+| `read_segment(id, offset, length)` | `ReadSegment(id: I32, offset: U64, length: U32) -> (data: Bytes)` | Up to `length` bytes (at most 16384) from `offset`; fewer at the end. |
+| `write_segment(id, offset, data)` | `WriteSegment(id: I32, offset: U64, data: Bytes) -> ()` | Put `data` (at most 16384 bytes) at `offset`. It must fit. |
+| `open_queue(key, mode, how)` | `OpenQueue(key: I32, mode: U32, how: OpenMode) -> (id: I32)` | The id of the message queue with `key`, or of a new one, as |
+| `stat_queue(id)` | `StatQueue(id: I32) -> (info: QueueInfo)` | What the queue is. |
+| `set_queue_capacity(id, capacity)` | `SetQueueCapacity(id: I32, capacity: U32) -> ()` | Say how many bytes the queue holds: 16384 at most (`EPERM` |
+| `send(id, message_type, data, wait_ms)` | `Send(id: I32, message_type: U64, data: Bytes, wait_ms: U32) -> ()` | Put a message of 8192 bytes at most in the queue. `message_type` is 1 or more. |
+| `receive(id, select, message_type, wait_ms)` | `Receive(id: I32, select: Selection, message_type: U64, wait_ms: U32) -> (message_type: U64, data: Bytes)` | Take a message out of the queue. While there is none that will do the call |
+| `open_semaphores(key, count, mode, how)` | `OpenSemaphores(key: I32, count: U32, mode: U32, how: OpenMode) -> (id: I32)` | The id of the semaphore set with `key`, which must have `count` semaphores |
+| `read_semaphores(id)` | `ReadSemaphores(id: I32) -> (semaphores: Array<Semaphore>, operated_at: U64)` | The semaphores of the set, and when a call last changed or passed one, in |
+| `set_semaphores(id, first, values)` | `SetSemaphores(id: I32, first: U32, values: Array<U32>) -> ()` | Give the semaphores from `first` on these values, 32767 at most. What was |
+| `operate(id, operations, wait_ms)` | `Operate(id: I32, operations: Array<Operation>, wait_ms: U32) -> ()` | Do all the operations (1 to 100), in order, or none. While they cannot be |
+| `new_object_info()` | struct `ObjectInfo` | a `ObjectInfo` at its zero value |
+| `new_segment_info()` | struct `SegmentInfo` | a `SegmentInfo` at its zero value |
+| `new_queue_info()` | struct `QueueInfo` | a `QueueInfo` at its zero value |
+| `new_semaphore()` | struct `Semaphore` | a `Semaphore` at its zero value |
+| `new_operation()` | struct `Operation` | a `Operation` at its zero value |
+
+- `OBJECT_KIND` = the `ObjectKind` variants; `OBJECT_KIND_SEGMENT`, `OBJECT_KIND_QUEUE`, `OBJECT_KIND_SEMAPHORES`
+- `OPEN_MODE` = the `OpenMode` variants; `OPEN_MODE_EXISTING`, `OPEN_MODE_CREATE`, `OPEN_MODE_CREATE_NEW`
+- `SELECTION` = the `Selection` variants; `SELECTION_ANY`, `SELECTION_EXACT`, `SELECTION_EXCEPT`, `SELECTION_LOWEST_UP_TO`
 
 ## `sys::timed`
 

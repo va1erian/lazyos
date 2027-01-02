@@ -21,19 +21,23 @@ use crate::mem::PAGE_SIZE;
 
 mod lifecycle;
 mod lock;
+mod moved;
+mod segments;
 mod types;
 #[cfg(lazyos_tests)]
 pub use lifecycle::space_count;
 pub use lifecycle::{clone_space, forget, register};
 pub use lock::{locked_bytes, next_in, set_future, set_keep, Keep};
-pub use types::{Kind, Prot, Unmapped, Vma};
+pub use moved::insert_moved;
+pub use segments::{segment_at, segment_may_write, segments_attached};
+pub use types::{Backing, Kind, Prot, Unmapped, Vma};
 
 /// The VMAs of one address space, keyed by its handle.
 struct Space {
     aspace: AddressSpace,
     vmas: Vec<Vma>,
-    /// The files file mappings of this space name, by [`Vma::file`] id.
-    files: Vec<(u32, Arc<OpenFile>)>,
+    /// What the mappings of this space name, by [`Vma::file`] id.
+    files: Vec<(u32, Backing)>,
     /// The id the next file mapping gets.
     next_file: u32,
     /// Whether the ranges made from now on are to stay in memory.
@@ -51,16 +55,20 @@ impl Space {
         }
     }
 
-    fn file(&self, id: u32) -> Option<Arc<OpenFile>> {
+    fn backing(&self, id: u32) -> Option<&Backing> {
         self.files
             .iter()
             .find(|(file, _)| *file == id)
-            .map(|(_, file)| Arc::clone(file))
+            .map(|(_, backing)| backing)
     }
 
-    /// Forget the files no VMA names any more; the caller drops them after
-    /// the registry lock is released (the last close of a file can do I/O).
-    fn prune(&mut self) -> Vec<Arc<OpenFile>> {
+    fn file(&self, id: u32) -> Option<Arc<OpenFile>> {
+        self.backing(id)?.file().map(Arc::clone)
+    }
+
+    /// Forget what no VMA names any more; the caller drops it after the
+    /// registry lock is released (the last close of a file can do I/O).
+    fn prune(&mut self) -> Vec<Backing> {
         let vmas = &self.vmas;
         let mut dropped = Vec::new();
         let mut index = 0;
@@ -118,7 +126,8 @@ pub fn insert_reserve(aspace: AddressSpace, start: u64, end: u64, prot: Prot, ki
 }
 
 /// [`insert`] a range that is `template` moved or grown: the same protection,
-/// purpose, charging and locking (`mremap`). A file mapping is [`insert_file`]'s.
+/// purpose, charging and locking (`mremap`). One that names what it maps is
+/// [`insert_moved`]'s.
 pub fn insert_like(aspace: AddressSpace, start: u64, end: u64, template: &Vma) {
     insert_mapped(
         aspace,
@@ -143,7 +152,22 @@ pub fn insert_file(
     file: Arc<OpenFile>,
     offset: u64,
 ) {
-    insert_mapped(aspace, start, end, prot, kind, false, Some((file, offset)));
+    let backing = Backing::File(file);
+    insert_backed(aspace, start, end, prot, kind, backing, offset);
+}
+
+/// [`insert`] a range that maps `backing` from `offset` on.
+pub fn insert_backed(
+    aspace: AddressSpace,
+    start: u64,
+    end: u64,
+    prot: Prot,
+    kind: Kind,
+    backing: Backing,
+    offset: u64,
+) {
+    let backing = Some((backing, offset));
+    insert_mapped(aspace, start, end, prot, kind, false, backing);
 }
 
 fn insert_mapped(
@@ -153,7 +177,7 @@ fn insert_mapped(
     prot: Prot,
     kind: Kind,
     reserve: bool,
-    file: Option<(Arc<OpenFile>, u64)>,
+    file: Option<(Backing, u64)>,
 ) {
     let start = align_down(start);
     let end = align_up(end);
@@ -300,7 +324,7 @@ pub fn file_mappings(aspace: AddressSpace) -> Vec<Unmapped> {
     space
         .vmas
         .iter()
-        .filter(|vma| vma.file != 0)
+        .filter(|vma| vma.kind.is_file_mapping())
         .map(|vma| Unmapped {
             vma: *vma,
             file: space.file(vma.file),

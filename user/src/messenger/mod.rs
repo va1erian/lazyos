@@ -36,6 +36,7 @@ pub mod mqueue;
 pub mod process;
 pub mod shm;
 pub mod signal;
+pub mod sysvipc;
 mod types;
 pub mod vfs;
 pub mod waitset;

@@ -84,6 +84,7 @@ channel, buffer or ring cannot be called from a script and is listed as such.
 | [`sys::shm`](shm.md) | `os.lazy.shm.v1` | POSIX shared memory by name (`docs/architecture/shared-memory.md`). | [wire](../../idl/os.lazy.shm.v1.md) |
 | [`sys::signal`](signal.md) | `os.lazy.signal.v1` | Signals (`docs/architecture/wait-signals.md`): sending one with a value, and taking one where the program wants it instead of being ... | [wire](../../idl/os.lazy.signal.v1.md) |
 | [`sys::sysmond`](sysmond.md) | `os.lazy.sysmond.v1` | The system monitor service (issue #144): one live system-stats snapshot. | [wire](../../idl/os.lazy.sysmond.v1.md) |
+| [`sys::sysvipc`](sysvipc.md) | `os.lazy.sysvipc.v1` | System V IPC (`docs/architecture/sysv-ipc.md`): the shared memory segments, message queues and semaphore sets that `shmget`, `msgget` and ... | [wire](../../idl/os.lazy.sysvipc.v1.md) |
 | [`sys::timed`](timed.md) | `os.lazy.timed.v1` | The time-of-day service (issue #369): UTC from the kernel wall clock, the system time zone from `confd` (`sys/time/zone`), and a retained ... | [wire](../../idl/os.lazy.timed.v1.md) |
 | [`sys::usb_audio`](usb_audio.md) | `os.lazy.usb.audio.v1` | A USB audio playback function, as `usbd` drives it (docs/usb-audio-plan.md). | [wire](../../idl/os.lazy.usb.audio.v1.md) |
 | [`sys::vfs`](vfs.md) | `os.lazy.vfs.v1` | Files by path, for what the native file calls do not cover (`docs/architecture/kernel-services.md`). | [wire](../../idl/os.lazy.vfs.v1.md) |
