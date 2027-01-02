@@ -2725,6 +2725,55 @@
     ]
   },
   {
+    "interface": "os.lazy.signal.v1",
+    "interface_id": "0x9658c73f96b59c40",
+    "methods": [
+      {
+        "name": "Send",
+        "id": 1921914063,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "SendToThread",
+        "id": 1476741518,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "Hold",
+        "id": 770872792,
+        "oneway": false,
+        "deadline_ms": 20000,
+        "retry": "safe"
+      },
+      {
+        "name": "Release",
+        "id": 1830722334,
+        "oneway": false,
+        "deadline_ms": 20000,
+        "retry": "safe"
+      },
+      {
+        "name": "Waiting",
+        "id": 1229262408,
+        "oneway": false,
+        "deadline_ms": 20000,
+        "retry": "safe"
+      },
+      {
+        "name": "Take",
+        "id": 215734390,
+        "oneway": false,
+        "deadline_ms": 20000
+      }
+    ],
+    "topics": [],
+    "services": [
+      "os.lazy.signal"
+    ]
+  },
+  {
     "interface": "os.lazy.sysmond.v1",
     "interface_id": "0x5cd4605eb47c3d8f",
     "methods": [

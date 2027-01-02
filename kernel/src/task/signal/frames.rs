@@ -38,16 +38,6 @@ pub(super) fn write_u64(addr: u64, value: u64) {
     unsafe { user_ptr::write::<u64>(addr, value) };
 }
 
-pub(super) fn write_u32(addr: u64, value: u32) {
-    // Safety: the caller works within a mapped user stack.
-    unsafe { user_ptr::write::<u32>(addr, value) };
-}
-
-pub(super) fn write_i32(addr: u64, value: i32) {
-    // Safety: the caller works within a mapped user stack.
-    unsafe { user_ptr::write::<i32>(addr, value) };
-}
-
 /// Line up the frame below `stack_top`, leaving the red zone free, at the
 /// handler-entry alignment `pretcode` needs (it plays the return address of a
 /// `call`). `None` when the stack cannot hold it (tiny `rsp`, or not a user
@@ -116,18 +106,8 @@ pub fn build_linux_frame_fp(
     let encoded = abi::encode(frame, fp_addr, regs, restorer, (mask, saved_mask), fp);
     // siginfo_t.
     let si = encoded.info;
-    write_i32(si, sig as i32);
-    write_i32(si + 4, 0);
-    write_i32(si + 8, info.code);
-    write_u32(si + 12, 0);
-    if is_fault_info(sig, info.code) {
-        write_u64(si + 16, info.addr);
-    } else {
-        write_u32(si + 16, info.pid as u32);
-        write_u32(si + 20, info.uid);
-        if matches!(info.code, SI_TIMER | SI_MESGQ) {
-            write_u64(si + 24, info.addr);
-        }
+    for (index, word) in info.to_abi(sig).into_iter().enumerate() {
+        write_u64(si + 8 * index as u64, word);
     }
 
     // SIG_DFL/SIG_IGN cannot be reached here (the shim replaces them with a

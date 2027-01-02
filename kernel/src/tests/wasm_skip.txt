@@ -427,6 +427,22 @@ task_signal_exec_wakes_siblings_parked_elsewhere fork forks, which needs aliased
 task_signal_exec_waits_for_unwinding_threads fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_exec_loses_to_a_kill_while_waiting fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 task_signal_soak_exec_dethread fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_in_order fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_of_a_thread fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_limit trusted hands the syscall surface kernel buffers, and needs fork too
+task_signal_queued_ignored fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_calls trusted hands the syscall surface kernel buffers, and needs fork too
+task_signal_queued_to_another trusted hands the syscall surface kernel buffers, and needs fork too
+task_signal_queued_waits fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_wakes_one_waiter_each fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_keep_what_was_handed fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_not_to_the_dying fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_kernel_and_kill fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_quiet_continue fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_leader_number fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_across_exec fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_service fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
+task_signal_queued_soak fork forks, which needs aliased mappings (mem::ALIASED_MAPPINGS is false)
 child_bell_rings_sibling_thread trusted hands the syscall surface kernel buffers, and needs fork too
 child_blocking_wait4_on_sibling trusted hands the syscall surface kernel buffers, and needs fork too
 child_blocking_waitid_nowait_on_sibling trusted hands the syscall surface kernel buffers, and needs fork too

@@ -1,0 +1,64 @@
+service "os.lazy.signal" implements os.lazy.signal.v1;
+
+/// Signals (`docs/architecture/wait-signals.md`): sending one with a value, and
+/// taking one where the program wants it instead of being interrupted or ended
+/// by it. They are the signals of Linux programs: what is sent here arrives there as
+/// from `sigqueue`, and the other way round.
+///
+/// The kernel itself serves this interface
+/// (`docs/architecture/kernel-services.md`): it answers as the calling task.
+/// Who may signal whom is what it is for `kill`: a program its own user's, and a
+/// confined program only itself.
+///
+/// Signals have Linux's numbers, 1 to 64, and a set of them has the bit
+/// `1 << (number - 1)` for each. `SIGKILL` and `SIGSTOP` can be neither held
+/// back nor taken; in a set they are left out. From 32 on a signal waits as often
+/// as it was sent, below only once.
+///
+/// What a thread holds back is its own, as in Linux. To take signals sent to the
+/// program, hold them back in every thread: a new one starts with what the
+/// one that made it held back.
+///
+/// Refusals are the standard error field with a Linux errno: `ESRCH`, `EPERM`
+/// and `EINVAL` as for `kill`, `EAGAIN` when too many wait already, and for
+/// `Take` what is said there.
+interface os.lazy.signal.v1 {
+    default deadline=20s;
+
+    /// A signal that was taken.
+    struct Taken {
+        signal: U32 = 1,
+        // How it was sent, as Linux's `si_code`: 0 by `kill`, -1 with a value,
+        // 128 by the kernel.
+        code: I32 = 2,
+        // The process that sent it, 0 for none, and its user. The kernel
+        // says so, except where the program signalled itself.
+        pid: U32 = 3,
+        uid: U32 = 4,
+        // What came with it.
+        value: U64 = 5
+    }
+
+    /// Send `signal` with `value` to process `pid`. Signal 0 only asks whether
+    /// it could be sent.
+    method Send(pid: U32 = 1, signal: U32 = 2, value: U64 = 3) -> ();
+
+    /// The same to thread `tid` of process `pid` alone.
+    method SendToThread(pid: U32 = 1, tid: U32 = 2, signal: U32 = 3, value: U64 = 4) -> ();
+
+    /// Hold back `signals` too. The answer is what the calling thread held back
+    /// before, for `Release`.
+    method Hold(signals: U64 = 1) -> (before: U64 = 1) retry=safe;
+
+    /// Let `signals` through again. What waited has its effect at once.
+    method Release(signals: U64 = 1) -> (before: U64 = 1) retry=safe;
+
+    /// The signals that are held back and wait for the calling thread or its
+    /// process.
+    method Waiting() -> (signals: U64 = 1) retry=safe;
+
+    /// Take one of `signals`, the lowest first. While there is none the call
+    /// waits `wait_ms` (at most 10000), then answers `ETIMEDOUT`; with 0 it
+    /// answers `EAGAIN` at once. `EINTR` when another signal ends the wait.
+    method Take(signals: U64 = 1, wait_ms: U32 = 2) -> (taken: Taken = 1);
+}

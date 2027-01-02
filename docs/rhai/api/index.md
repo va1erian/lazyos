@@ -82,6 +82,7 @@ channel, buffer or ring cannot be called from a script and is listed as such.
 | [`sys::shell_tray`](shell_tray.md) | `os.lazy.shell.tray.v1` | The taskbar tray (docs/tray-plan.md), served by LazyShell on Messenger under the name `os.lazy.shell.tray`. | [wire](../../idl/os.lazy.shell.tray.v1.md) |
 | [`sys::shell_tray_events`](shell_tray_events.md) | `os.lazy.shell.tray.events.v1` | What the shell sends an app about its item: `event` methods on the channel the app transferred with `Set`. | [wire](../../idl/os.lazy.shell.tray.events.v1.md) |
 | [`sys::shm`](shm.md) | `os.lazy.shm.v1` | POSIX shared memory by name (`docs/architecture/shared-memory.md`). | [wire](../../idl/os.lazy.shm.v1.md) |
+| [`sys::signal`](signal.md) | `os.lazy.signal.v1` | Signals (`docs/architecture/wait-signals.md`): sending one with a value, and taking one where the program wants it instead of being ... | [wire](../../idl/os.lazy.signal.v1.md) |
 | [`sys::sysmond`](sysmond.md) | `os.lazy.sysmond.v1` | The system monitor service (issue #144): one live system-stats snapshot. | [wire](../../idl/os.lazy.sysmond.v1.md) |
 | [`sys::timed`](timed.md) | `os.lazy.timed.v1` | The time-of-day service (issue #369): UTC from the kernel wall clock, the system time zone from `confd` (`sys/time/zone`), and a retained ... | [wire](../../idl/os.lazy.timed.v1.md) |
 | [`sys::usb_audio`](usb_audio.md) | `os.lazy.usb.audio.v1` | A USB audio playback function, as `usbd` drives it (docs/usb-audio-plan.md). | [wire](../../idl/os.lazy.usb.audio.v1.md) |

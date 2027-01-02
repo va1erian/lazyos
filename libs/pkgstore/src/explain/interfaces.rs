@@ -279,6 +279,11 @@ pub const INTERFACES: &[(&str, &str, &str)] = &[
         "Use named shared memory, only where it may already use files",
     ),
     (
+        "os.lazy.signal.v1",
+        LOW,
+        "Signal programs it may already stop, and wait for signals",
+    ),
+    (
         "os.lazy.vfs.v1",
         LOW,
         "Look up and make shortcuts between files, only where it may already use files",

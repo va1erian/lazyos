@@ -77,7 +77,7 @@
 >   behave, `/dev/random`/`/dev/urandom` exist; `readlink` of a plain file is
 >   `EINVAL` (what `realpath` needs).
 >
-> Still missing, by how much software it blocks: `rt_sigtimedwait`/`sigqueue` payloads;
+> Still missing, by how much software it blocks:
 > `timerfd`/`signalfd`; `SIGTTIN`/`SIGTTOU`
 > job-control stops; record locks
 > are not dropped when *one* descriptor of the file closes (only at unlock or
@@ -184,6 +184,13 @@
 > [`architecture/message-queues.md`](architecture/message-queues.md). Gaps:
 > `mq_notify` with `SIGEV_THREAD`, which a C library does through a netlink
 > socket, and the `mqueue` filesystem that lists queues as files.
+
+> **Queued signals.** `rt_sigqueueinfo` and `rt_tgsigqueueinfo` (129, 297)
+> send a signal with a word, real-time signals wait as often as they were sent,
+> and `rt_sigtimedwait` (128) takes one without a handler.
+> `os.lazy.signal.v1` gives the same through Messenger:
+> [`architecture/wait-signals.md`](architecture/wait-signals.md). The kernel says who
+> sent a signal, whatever the sender claims.
 
 > **Copies inside the kernel.** `copy_file_range` (326) copies between regular
 > files and memfds, also of different filesystems, and `sendfile` takes files at

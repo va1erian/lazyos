@@ -56,9 +56,10 @@ pub fn set_aspace(value: AddressSpace) {
         // A kill that reached the task while it loaded the new image must
         // still end it.
         signal::carry_kill(old, value);
-        // The thread keeps its blocked mask and pending signals across the
+        // The thread keeps its blocked mask and what waits for it across the
         // exec (as on Linux), but not its alternate stack.
         signal::exec_thread(me);
+        signal::exec_pending(me, old, value, !shared_live);
         // Interval timers survive an exec (the process is the same); POSIX
         // timers do not. Only when no sibling still lives in the old space.
         if !shared_live {
@@ -112,8 +113,8 @@ pub fn set_aspace(value: AddressSpace) {
             return;
         }
         forget_bumps(old);
-        // `execve` starts a fresh signal disposition table (Linux keeps SIG_IGN
-        // but resets handlers; a fresh table means ignored ones reset too).
+        // `execve` starts a fresh signal disposition table: handlers are gone
+        // (what was ignored went along in `exec_pending`).
         signal::forget(old);
         crate::ipc::mqueue::forget(old);
         // The old image's shared file pages go to their files now, in the

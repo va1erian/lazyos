@@ -98,7 +98,8 @@ pub fn pending_signal_is_cheap() -> Result<(), String> {
     finish(&[p])
 }
 
-/// An ignored signal costs no send either; a privileged caller keeps the
+/// An ignored signal costs no send either, and one send while it is blocked too
+/// (it is kept then: `sigwait` may take it); a privileged caller keeps the
 /// short floor; a one-timer run counts the overrun exactly (one signal, then
 /// one per expiry that found it still pending).
 pub fn ignored_and_floors() -> Result<(), String> {
@@ -108,17 +109,23 @@ pub fn ignored_and_floors() -> Result<(), String> {
     signal::set_action(p, SIGUSR1, Disposition::Ignore).map_err(|e| format!("{e:?}"))?;
     let event = sigevent(u32::from(SIGUSR1), SIGEV_SIGNAL, 0);
     let id = create(&event).map_err(|e| format!("create {e:#x}"))?;
-    settime(id, 0, [0, 1_000_000, 0, 1_000_000]);
-    let before = itimer::fired_total();
-    let start = now();
-    for k in 1..=100u64 {
-        itimer::fire_due(start + k * 1_000_000);
+    for (blocked, sends) in [(0, 0), (u64::MAX, 1)] {
+        signal::set_blocked(p, blocked);
+        settime(id, 0, [0, 1_000_000, 0, 1_000_000]);
+        let before = itimer::fired_total();
+        let start = now();
+        for k in 1..=100u64 {
+            itimer::fire_due(start + k * 1_000_000);
+        }
+        let sent = itimer::fired_total() - before;
+        check!(
+            sent == sends,
+            "an ignored signal (mask {blocked:#x}) was sent {sent} times"
+        );
+        let waits = pending(p) & bit(SIGUSR1) != 0;
+        check!(waits == (sends == 1), "mask {blocked:#x}: waits {waits}");
     }
-    check!(
-        itimer::fired_total() == before,
-        "an ignored signal went through the send path"
-    );
-    check!(pending(p) & bit(SIGUSR1) == 0, "an ignored signal queued");
+    signal::harness::clear_pending(p);
 
     // Privileged: the floor is 100 us.
     identity(p, true);

@@ -34,6 +34,8 @@ mod kill_parked;
 mod killwatch;
 mod linux_abi;
 mod native_kill;
+mod queued;
+mod queued_threads;
 mod rtmax;
 mod suspend;
 pub(in crate::tests) mod sweep_space;
@@ -238,4 +240,41 @@ pub(super) const CASES: &[(&str, Test)] = &[
         exec_loses_to_a_kill_while_waiting,
     ),
     ("task_signal_soak_exec_dethread", soak_exec_dethread),
+    ("task_signal_queued_in_order", queued::wait_in_order),
+    ("task_signal_queued_of_a_thread", queued::of_a_thread),
+    ("task_signal_queued_limit", queued::limit),
+    ("task_signal_queued_ignored", queued::ignored),
+    ("task_signal_queued_calls", queued::calls),
+    ("task_signal_queued_to_another", queued::to_another),
+    ("task_signal_queued_waits", queued::waits),
+    ("task_signal_queued_service", queued::service),
+    (
+        "task_signal_queued_wakes_one_waiter_each",
+        queued_threads::wake_one_waiter_each,
+    ),
+    (
+        "task_signal_queued_keep_what_was_handed",
+        queued_threads::keep_what_was_handed,
+    ),
+    (
+        "task_signal_queued_not_to_the_dying",
+        queued_threads::not_to_the_dying,
+    ),
+    (
+        "task_signal_queued_kernel_and_kill",
+        queued_threads::kernel_and_kill,
+    ),
+    (
+        "task_signal_queued_quiet_continue",
+        queued_threads::quiet_continue,
+    ),
+    (
+        "task_signal_queued_leader_number",
+        queued_threads::leader_number,
+    ),
+    (
+        "task_signal_queued_across_exec",
+        queued_threads::across_exec,
+    ),
+    ("task_signal_queued_soak", queued::soak),
 ];

@@ -1509,8 +1509,8 @@ posix/sigpause/sigpause_2-1	PASS
 posix/sigpause/sigpause_3-1	PASS
 posix/sigpause/sigpause_4-1	TIMEOUT
 posix/sigpending/sigpending_1-1	PASS
-posix/sigpending/sigpending_1-2	BROK	Not all pending signals found
-posix/sigpending/sigpending_1-3	BROK	Error with send signals
+posix/sigpending/sigpending_1-2	PASS
+posix/sigpending/sigpending_1-3	PASS
 posix/sigpending/sigpending_2-1	PASS
 posix/sigprocmask/sigprocmask_10-1	PASS
 posix/sigprocmask/sigprocmask_12-1	PASS
@@ -1524,18 +1524,18 @@ posix/sigprocmask/sigprocmask_8-1	PASS
 posix/sigprocmask/sigprocmask_8-2	PASS
 posix/sigprocmask/sigprocmask_8-3	PASS
 posix/sigprocmask/sigprocmask_9-1	PASS
-posix/sigqueue/sigqueue_1-1	BROK	Could not raise signal being tested
-posix/sigqueue/sigqueue_10-1	FAIL	sigqueue() failed on EINVAL but errno not set correctly
-posix/sigqueue/sigqueue_11-1	FAIL	sigqueue() failed on ESRCH but errno not set correctly
-posix/sigqueue/sigqueue_12-1	FAIL	Testing with user 'bin' (euid: 1)(uid: 1)
-posix/sigqueue/sigqueue_2-1	FAIL	Could not call sigqueue with sig = 0
-posix/sigqueue/sigqueue_2-2	FAIL	At least one test FAILED -- see output for status
-posix/sigqueue/sigqueue_3-1	FAIL	Test FAILED: EPERM error not received
-posix/sigqueue/sigqueue_4-1	BROK	Test UNRESOLVED: call to sigqueue did not return success
-posix/sigqueue/sigqueue_5-1	BROK	Test UNRESOLVED: call to sigqueue did not return success
-posix/sigqueue/sigqueue_6-1	BROK	Test UNRESOLVED: call to sigqueue did not return success
-posix/sigqueue/sigqueue_7-1	BROK	Test UNRESOLVED: call to sigqueue did not return success
-posix/sigqueue/sigqueue_8-1	FAIL	Test FAILED: call to sigqueue did not return success
+posix/sigqueue/sigqueue_1-1	PASS
+posix/sigqueue/sigqueue_10-1	PASS
+posix/sigqueue/sigqueue_11-1	PASS
+posix/sigqueue/sigqueue_12-1	PASS
+posix/sigqueue/sigqueue_2-1	PASS
+posix/sigqueue/sigqueue_2-2	PASS
+posix/sigqueue/sigqueue_3-1	PASS
+posix/sigqueue/sigqueue_4-1	PASS
+posix/sigqueue/sigqueue_5-1	PASS
+posix/sigqueue/sigqueue_6-1	PASS
+posix/sigqueue/sigqueue_7-1	PASS
+posix/sigqueue/sigqueue_8-1	PASS
 posix/sigqueue/sigqueue_9-1	PASS
 posix/sigrelse/sigrelse_1-1	PASS
 posix/sigrelse/sigrelse_2-1	PASS
@@ -1554,27 +1554,27 @@ posix/sigsuspend/sigsuspend_1-1	PASS
 posix/sigsuspend/sigsuspend_3-1	PASS
 posix/sigsuspend/sigsuspend_4-1	PASS
 posix/sigsuspend/sigsuspend_6-1	PASS
-posix/sigtimedwait/sigtimedwait_1-1	FAIL	Test FAILED: sigtimedwait() did not return in the required time
+posix/sigtimedwait/sigtimedwait_1-1	PASS
 posix/sigtimedwait/sigtimedwait_2-1	PASS
-posix/sigtimedwait/sigtimedwait_4-1	FAIL	Call to sigtimedwait() failed
+posix/sigtimedwait/sigtimedwait_4-1	PASS
 posix/sigtimedwait/sigtimedwait_5-1	PASS
-posix/sigtimedwait/sigtimedwait_6-1	FAIL	Test FAILED: sigtimedwait() did set errno to EAGAIN
-posix/sigwait/sigwait_1-1	FAIL	Error in sigwait()
-posix/sigwait/sigwait_2-1	FAIL	Error in sigwait
-posix/sigwait/sigwait_3-1	BROK	Error in sigwait
-posix/sigwait/sigwait_4-1	BROK	Error in sigwait()
-posix/sigwait/sigwait_6-1	BROK	Test ../../../conformance/interfaces/sigwait/6-1.c unresolved: got -1 (No error information) on line 99 (failed to wait for signal in thread)
-posix/sigwait/sigwait_6-2	BROK	Test ../../../conformance/interfaces/sigwait/6-2.c unresolved: got -1 (No error information) on line 99 (failed to wait for signal in thread)
-posix/sigwait/sigwait_7-1	CRASH	panicked at kernel/src/task/signal.rs:102:5:
-posix/sigwait/sigwait_8-1	FAIL	Error in sigwait()
-posix/sigwaitinfo/sigwaitinfo_1-1	BROK	Call to sigwaitinfo() failed
-posix/sigwaitinfo/sigwaitinfo_2-1	BROK	Test UNRESOLVED: call to sigqueue did not return success
-posix/sigwaitinfo/sigwaitinfo_3-1	FAIL	Test FAILED
-posix/sigwaitinfo/sigwaitinfo_5-1	BROK	Call to sigwaitinfo() failed
-posix/sigwaitinfo/sigwaitinfo_6-1	BROK	Call to sigwaitinfo() failed
-posix/sigwaitinfo/sigwaitinfo_7-1	FAIL	Test FAILED: call to sigqueue did not return success
-posix/sigwaitinfo/sigwaitinfo_8-1	FAIL	Test FAILED: call to sigqueue did not return success
-posix/sigwaitinfo/sigwaitinfo_9-1	FAIL	Call to sigwaitinfo() failed
+posix/sigtimedwait/sigtimedwait_6-1	PASS
+posix/sigwait/sigwait_1-1	PASS
+posix/sigwait/sigwait_2-1	PASS
+posix/sigwait/sigwait_3-1	PASS
+posix/sigwait/sigwait_4-1	PASS
+posix/sigwait/sigwait_6-1	PASS
+posix/sigwait/sigwait_6-2	PASS
+posix/sigwait/sigwait_7-1	PASS
+posix/sigwait/sigwait_8-1	PASS
+posix/sigwaitinfo/sigwaitinfo_1-1	PASS
+posix/sigwaitinfo/sigwaitinfo_2-1	PASS
+posix/sigwaitinfo/sigwaitinfo_3-1	PASS
+posix/sigwaitinfo/sigwaitinfo_5-1	PASS
+posix/sigwaitinfo/sigwaitinfo_6-1	FAIL	Test FAILED: The cause of the signal hasn't been stored in the si_code
+posix/sigwaitinfo/sigwaitinfo_7-1	PASS
+posix/sigwaitinfo/sigwaitinfo_8-1	PASS
+posix/sigwaitinfo/sigwaitinfo_9-1	PASS
 posix/strchr/strchr_1-1	PASS
 posix/strcpy/strcpy_1-1	PASS
 posix/strftime/strftime_1-1	PASS
@@ -1622,20 +1622,20 @@ posix/timer_settime/speculative/timer_settime_speculative_12-3	PASS
 posix/timer_settime/timer_settime_1-1	PASS
 posix/timer_settime/timer_settime_1-2	PASS
 posix/timer_settime/timer_settime_13-1	PASS
-posix/timer_settime/timer_settime_2-1	BROK	Test for value 2
+posix/timer_settime/timer_settime_2-1	TIMEOUT	Test for value 2
 posix/timer_settime/timer_settime_3-1	PASS
 posix/timer_settime/timer_settime_3-2	PASS
 posix/timer_settime/timer_settime_3-3	PASS
 posix/timer_settime/timer_settime_5-1	PASS
 posix/timer_settime/timer_settime_5-2	PASS
 posix/timer_settime/timer_settime_5-3	PASS
-posix/timer_settime/timer_settime_6-1	BROK	sigwait() failed
+posix/timer_settime/timer_settime_6-1	PASS
 posix/timer_settime/timer_settime_8-1	BROK	timer_create() did not return success
 posix/timer_settime/timer_settime_8-2	BROK	timer_create() did not return success
 posix/timer_settime/timer_settime_8-3	BROK	timer_create() did not return success
 posix/timer_settime/timer_settime_8-4	BROK	timer_create() did not return success
-posix/timer_settime/timer_settime_9-1	BROK	Test for value 0 sec 30000000 nsec
-posix/timer_settime/timer_settime_9-2	BROK	Test for value 1798558042 sec 826919917 nsec
+posix/timer_settime/timer_settime_9-1	PASS
+posix/timer_settime/timer_settime_9-2	PASS
 syscalls/abort01	PASS
 syscalls/accept01	TIMEOUT
 syscalls/accept02	BROK	accept02.c:116: TBROK: ioctl(3,SIOCGIFINDEX,...) failed: ENOTTY (25)
@@ -2540,8 +2540,8 @@ syscalls/openat202	CONF	openat2.h:53: TCONF: syscall(437) __NR_openat2 not suppo
 syscalls/openat203	CONF	openat2.h:53: TCONF: syscall(437) __NR_openat2 not supported on your arch
 syscalls/pathconf01	PASS
 syscalls/pathconf02	BROK	pathconf02.c:77: TBROK: symlink(test_eloop1,test_eloop2) failed: EPERM (1)
-syscalls/pause01	BROK	pause01.c:36: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
-syscalls/pause02	BROK	pause02.c:32: TBROK: tst_checkpoint_wait(0, 10000) failed: ETIMEDOUT (110)
+syscalls/pause01	PASS
+syscalls/pause02	PASS
 syscalls/perf_event_open01	CONF	perf_event_open01 1 TCONF : perf_event_open01.c:106: Kernel doesn't have perf_event support
 syscalls/perf_event_open02	CONF	perf_event_open02.c:215: TCONF: Kernel doesn't have perf_event support
 syscalls/perf_event_open03	CONF	perf_event_open03.c:41: TCONF: intel_pt is not available
@@ -2732,11 +2732,11 @@ syscalls/rt_sigaction02	FAIL	rt_sigaction02 1 TFAIL : rt_sigaction02.c:111: rt_s
 syscalls/rt_sigaction03	PASS
 syscalls/rt_sigprocmask01	FAIL	rt_sigprocmask01 1 TFAIL : rt_sigprocmask01.c:104: rt_sigaction call failed: TEST_ERRNO=EINVAL(22): Invalid argument
 syscalls/rt_sigprocmask02	FAIL	rt_sigprocmask02 2 TFAIL : rt_sigprocmask02.c:110: Call to rt_sigprocmask() succeeded, but should failed: TEST_ERRNO=SUCCESS(0): No error information
-syscalls/rt_sigqueueinfo01	CONF	rt_sigqueueinfo.h:14: TCONF: syscall(129) __NR_rt_sigqueueinfo not supported on your arch
-syscalls/rt_sigqueueinfo02	CONF	rt_sigqueueinfo.h:14: TCONF: syscall(129) __NR_rt_sigqueueinfo not supported on your arch
+syscalls/rt_sigqueueinfo01	PASS
+syscalls/rt_sigqueueinfo02	PASS
 syscalls/rt_sigsuspend01	BROK	tst_test.c:1973: TBROK: Test killed by SIGSEGV!
-syscalls/rt_sigtimedwait01	CONF	rt_sigtimedwait01.c:11: TCONF: syscall(128) __NR_rt_sigtimedwait not supported on your arch
-syscalls/rt_tgsigqueueinfo01	CONF	rt_tgsigqueueinfo01.c:50: TCONF: syscall(297) __NR_rt_tgsigqueueinfo not supported on your arch
+syscalls/rt_sigtimedwait01	PASS
+syscalls/rt_tgsigqueueinfo01	PASS
 syscalls/sbrk01	FAIL	sbrk01.c:27: TFAIL: sbrk(8192) returned 0x.. failed: ENOMEM (12)
 syscalls/sbrk02	PASS
 syscalls/sbrk03	CONF	tst_test.c:1432: TCONF: This arch 'x86_64' is not supported for test!
@@ -2979,9 +2979,9 @@ syscalls/sigprocmask01	PASS
 syscalls/sigrelse01	CRASH	panicked at kernel/src/task/signal.rs:102:5:
 syscalls/sigsuspend01	PASS
 syscalls/sigsuspend02	PASS
-syscalls/sigtimedwait01	FAIL	tse_sigwait.c:29: TFAIL: Expected error number EINTR, got: ENOSYS (38)
-syscalls/sigwait01	FAIL	tse_sigwait.c:115: TFAIL: sigwaitinfo() failed: -1 (-1)
-syscalls/sigwaitinfo01	FAIL	tse_sigwait.c:29: TFAIL: Expected error number EINTR, got: ENOSYS (38)
+syscalls/sigtimedwait01	TIMEOUT
+syscalls/sigwait01	PASS
+syscalls/sigwaitinfo01	TIMEOUT
 syscalls/socket01	FAIL	socket01.c:61: TFAIL: UNIX domain dgram returned -1 (expected 0)
 syscalls/socket02	PASS
 syscalls/socketcall01	CONF	socketcall01.c:39: TCONF: syscall(-1) __NR_socketcall not supported on your arch
@@ -3075,7 +3075,7 @@ syscalls/tee01	BROK	tee01.c:61: TBROK: splice(3, 0, 6, 0, 1024, 0) failed: ENOSY
 syscalls/tee02	FAIL	tee02.c:64: TFAIL: tee() failed unexpectedly; expected: 22 - EINVAL: ENOSYS (38)
 syscalls/tgkill01	PASS
 syscalls/tgkill02	BROK	tgkill02.c:36: TBROK: setrlimit(11,0x..) failed: EPERM (1)
-syscalls/tgkill03	FAIL	tgkill03.c:103: TFAIL: Invalid tgid should have failed with EINVAL: ESRCH (3)
+syscalls/tgkill03	PASS
 syscalls/time01	PASS
 syscalls/timer_create01	NOTBUILT	uses glibc's private sigevent member _sigev_un
 syscalls/timer_create02	PASS
@@ -3097,7 +3097,7 @@ syscalls/timerfd_settime02	BROK	tst_taint.c:43: TBROK: Failed to open FILE '/pro
 syscalls/times01	PASS
 syscalls/times03	FAIL	times03.c:116: TFAIL: buf2.tms_stime = 0
 syscalls/tkill01	PASS
-syscalls/tkill02	FAIL	tkill02.c:43: TFAIL: tst_syscall(__NR_tkill) expecting EINVAL expected EINVAL: ESRCH (3)
+syscalls/tkill02	PASS
 syscalls/truncate02	PASS
 syscalls/truncate02_64	PASS
 syscalls/truncate03	BROK	truncate03.c:86: TBROK: seteuid(65534) failed: EPERM (1)

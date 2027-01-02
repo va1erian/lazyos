@@ -150,12 +150,11 @@ fn expected(
     let fault = matches!(sig, 4 | 7 | 8 | 11) && (1..0x80).contains(&info.code);
     if fault {
         want.u64(si + 16, info.addr); // si_addr
+        want.u64(si + 24, 0);
     } else {
         want.u32(si + 16, info.pid as u32); // si_pid / si_tid
         want.u32(si + 20, info.uid); // si_uid / si_overrun
-        if info.code == -2 {
-            want.u64(si + 24, info.addr); // SI_TIMER: si_value
-        }
+        want.u64(si + 24, info.addr); // si_value, 0 where there is none
     }
     let size = fpu::state_size() as u64;
     for index in 0..size / 8 {
