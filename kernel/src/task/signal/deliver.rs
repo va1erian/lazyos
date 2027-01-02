@@ -238,7 +238,7 @@ pub(super) fn apply_action(
             exit_group(aspace, 128 + sig as u64);
         }
         DefaultAction::Stop => {
-            stop_process(aspace);
+            stop_process(aspace, sig);
             wait_continued();
         }
     }
@@ -281,7 +281,7 @@ pub fn deliver_linux_restartable(result: u64, restart: Option<u64>) -> u64 {
     let mut restart = restart_plan(result, restart);
     while let Some((sig, disposition)) = next_deliverable(aspace, slot) {
         if default_action(sig) == DefaultAction::Stop && disposition == Disposition::Default {
-            stop_process(aspace);
+            stop_process(aspace, sig);
             wait_continued();
             continue;
         }

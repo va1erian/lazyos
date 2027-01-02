@@ -24,6 +24,8 @@ pub const ENXIO: i64 = 6;
 pub const E2BIG: i64 = 7;
 /// Bad descriptor.
 pub const EBADF: i64 = 9;
+/// No such child.
+pub const ECHILD: i64 = 10;
 /// Try again later.
 pub const EAGAIN: i64 = 11;
 /// Out of memory or quota.

@@ -3880,6 +3880,16 @@ pub static INTERFACES: &[Interface] = &[
                 objects: &[],
             },
             Method {
+                name: "WaitChild",
+                id: 1269541526,
+                oneway: false,
+                event: false,
+                doc: "What became of child `pid` of the calling program (0: any of its children).\nWithout `changes` only an end counts; with it also that the child stopped\nor went on, the last of the two. Each is told once, and a child whose end\nwas told is gone, its pid with it; `keep` leaves both for the next call.\nWhile there is nothing to tell the call waits `wait_ms` (at most 10000), then\nanswers `ETIMEDOUT`; with 0 it answers `EAGAIN` at once. `ECHILD` when\nthere is no such child, `EINTR` when a signal ends the wait.\n`Send` of `os.lazy.signal.v1` stops a program and lets it go on.",
+                params: &[Field { name: "pid", id: 1, ty: Ty::U32 }, Field { name: "changes", id: 2, ty: Ty::Bool }, Field { name: "keep", id: 3, ty: Ty::Bool }, Field { name: "wait_ms", id: 4, ty: Ty::U32 }],
+                returns: &[Field { name: "news", id: 1, ty: Ty::Struct("ChildNews") }],
+                objects: &[],
+            },
+            Method {
                 name: "System",
                 id: 254903484,
                 oneway: false,
@@ -3911,10 +3921,16 @@ pub static INTERFACES: &[Interface] = &[
                 doc: "",
                 fields: &[Field { name: "policy", id: 1, ty: Ty::Enum("SchedPolicy") }, Field { name: "nice", id: 2, ty: Ty::I32 }, Field { name: "reset_on_fork", id: 3, ty: Ty::Bool }],
             },
+            Struct {
+                name: "ChildNews",
+                doc: "",
+                fields: &[Field { name: "pid", id: 1, ty: Ty::U32 }, Field { name: "user", id: 2, ty: Ty::U32 }, Field { name: "change", id: 3, ty: Ty::Enum("ChildChange") }, Field { name: "value", id: 4, ty: Ty::U32 }],
+            },
         ],
         enums: &[
             Enum { name: "RunState", variants: &["Running", "Sleeping", "DiskWait", "Stopped", "Zombie"] },
             Enum { name: "SchedPolicy", variants: &["Other", "Batch", "Idle"] },
+            Enum { name: "ChildChange", variants: &["Exited", "Killed", "Stopped", "Continued"] },
         ],
         topics: &[],
     },

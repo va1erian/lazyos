@@ -79,6 +79,20 @@ fn set_scheduling(tid, scheduling) {
     msg::connect("os.lazy.process.v1").invoke("SetScheduling", [tid, scheduling])
 }
 
+/// `WaitChild(pid: U32, changes: Bool, keep: Bool, wait_ms: U32) -> (news: ChildNews)`
+///
+/// What became of child `pid` of the calling program (0: any of its children).
+/// Without `changes` only an end counts; with it also that the child stopped
+/// or went on, the last of the two. Each is told once, and a child whose end
+/// was told is gone, its pid with it; `keep` leaves both for the next call.
+/// While there is nothing to tell the call waits `wait_ms` (at most 10000), then
+/// answers `ETIMEDOUT`; with 0 it answers `EAGAIN` at once. `ECHILD` when
+/// there is no such child, `EINTR` when a signal ends the wait.
+/// `Send` of `os.lazy.signal.v1` stops a program and lets it go on.
+fn wait_child(pid, changes, keep, wait_ms) {
+    msg::connect("os.lazy.process.v1").invoke("WaitChild", [pid, changes, keep, wait_ms])
+}
+
 /// `System() -> (info: SystemInfo)`
 ///
 /// What the system says about itself.
@@ -112,6 +126,11 @@ fn new_scheduling() {
     #{ policy: "Other", nice: 0, reset_on_fork: false }
 }
 
+/// A `ChildNews` with every field at its zero value.
+fn new_child_news() {
+    #{ pid: 0, user: 0, change: "Exited", value: 0 }
+}
+
 // The variants of `RunState`, in wire order.
 export const RUN_STATE = ["Running", "Sleeping", "DiskWait", "Stopped", "Zombie"];
 
@@ -133,3 +152,14 @@ export const SCHED_POLICY_OTHER = "Other";
 export const SCHED_POLICY_BATCH = "Batch";
 
 export const SCHED_POLICY_IDLE = "Idle";
+
+// The variants of `ChildChange`, in wire order.
+export const CHILD_CHANGE = ["Exited", "Killed", "Stopped", "Continued"];
+
+export const CHILD_CHANGE_EXITED = "Exited";
+
+export const CHILD_CHANGE_KILLED = "Killed";
+
+export const CHILD_CHANGE_STOPPED = "Stopped";
+
+export const CHILD_CHANGE_CONTINUED = "Continued";

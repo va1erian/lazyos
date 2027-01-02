@@ -189,7 +189,7 @@ pub(super) fn send_checked(
             // Pending for the process until `SIGCONT`: threads inside the
             // kernel stop at their next delivery boundary (`stop_process`).
             with_signals(aspace, |state| state.pending |= bit(SIGSTOP));
-            stop_process(aspace);
+            stop_process(aspace, sig);
             return Ok(());
         }
         SIGCONT => {
@@ -240,7 +240,7 @@ pub(super) fn send_checked(
     let stop_default =
         disposition == Disposition::Default && default_action(sig) == DefaultAction::Stop;
     if stop_default {
-        stop_process(aspace);
+        stop_process(aspace, sig);
         return Ok(());
     }
     // Only a handler (or a term/core default) can run user code, so only those
@@ -252,7 +252,10 @@ pub(super) fn send_checked(
 }
 
 /// A live task of address space `aspace`, if any thread of it still runs.
-fn live_thread_of(tasks: &[Option<Task>; MAX_TASKS], aspace: AddressSpace) -> Option<usize> {
+pub(super) fn live_thread_of(
+    tasks: &[Option<Task>; MAX_TASKS],
+    aspace: AddressSpace,
+) -> Option<usize> {
     (1..MAX_TASKS).find(|&slot| {
         tasks[slot]
             .as_ref()
@@ -341,108 +344,18 @@ pub(super) fn wake_blocked_thread(slot: usize) {
     }
 }
 
-/// Stop the process `aspace`: park its threads that stand at a user frame as
-/// stopped (`WaitKind::Signal`), and the calling thread, which is at a
-/// delivery boundary or in the `kill` that stops its own process.
-///
-/// A thread that is *inside* the kernel is not parked where it stands: it may
-/// hold a lock (an ext2 volume's gate) or a request slot across a wait that
-/// only a wake with its own deadline or completion ends, and overwriting that
-/// wait would freeze every other user of the lock until `SIGCONT` (audit
-/// M-T1). Such a thread is woken if it sleeps and stops by itself at its next
-/// delivery boundary, where it holds nothing: the stop signal stays pending
-/// for the whole process until `SIGCONT` ([`continue_process`]), so every
-/// thread finds it there.
-///
-/// A process being killed is not stopped: that would park the tasks the kill
-/// woke to unwind (Linux ignores stops once a group exit began).
-pub(super) fn stop_process(aspace: AddressSpace) {
-    if with_signals(aspace, |state| state.pending & bit(SIGKILL) != 0) {
-        return;
-    }
-    let me = current();
-    let mut inside = SlotList::new();
-    // Decide and park under one hold of the table with interrupts off, like
-    // `kill_threads`: a thread judged to be in user mode cannot enter the
-    // kernel before it is parked.
-    crate::arch::irq::without(|| {
-        let mut tasks = TASKS.lock();
-        for slot in 1..MAX_TASKS {
-            let Some(task) = tasks[slot].as_mut() else {
-                continue;
-            };
-            if task.aspace != aspace || task.state == TaskState::Done {
-                continue;
-            }
-            // Running on another CPU (S8.3c): its saved frame says nothing,
-            // so it stops at its boundary like a thread inside the kernel,
-            // and its CPU is asked to look now.
-            let elsewhere = crate::task::oncpu::elsewhere(slot);
-            // SAFETY: `task.frame` is a parked task's saved frame, read under the task table.
-            if slot != me && (elsewhere || !unsafe { saved_frame(task.frame) }.user_mode()) {
-                if elsewhere {
-                    crate::task::kick::nudge(slot);
-                }
-                inside.push(slot);
-                continue;
-            }
-            task.state = TaskState::Blocked {
-                wait: WaitKind::Signal,
-                deadline: None,
-            };
-            task.wake_reason = None;
-            crate::task::runq::sync(&tasks, slot);
-        }
-    });
-    // The stop this call carries (`SIGSTOP`, `SIGTSTP`, ...) may be blocked by
-    // the thread or pending only in the sender's own set: `SIGSTOP` cannot be
-    // masked, so it is the marker that makes the thread stop at its boundary.
-    for slot in inside.iter() {
-        with_thread(slot, |thread| thread.pending |= bit(SIGSTOP));
-        wake_blocked_thread(slot);
-    }
-}
-
-/// Resume every task sharing `aspace` that a stop signal parked. Pending stop
-/// signals are discarded: a `SIGCONT` cancels them, like Linux.
-pub(super) fn continue_process(aspace: AddressSpace) {
-    const STOPS: u64 = bit(SIGSTOP) | bit(SIGTSTP) | bit(SIGTTIN) | bit(SIGTTOU) | bit(SIGCONT);
-    with_signals(aspace, |state| state.pending &= !STOPS);
-    let mut stopped = SlotList::new();
-    let mut threads = SlotList::new();
-    {
-        let tasks = TASKS.lock();
-        for slot in 1..MAX_TASKS {
-            let Some(task) = tasks[slot].as_ref().filter(|task| task.aspace == aspace) else {
-                continue;
-            };
-            threads.push(slot);
-            if matches!(
-                task.state,
-                TaskState::Blocked {
-                    wait: WaitKind::Signal,
-                    ..
-                }
-            ) {
-                stopped.push(slot);
-            }
-        }
-    }
-    for slot in threads.iter() {
-        with_thread(slot, |thread| thread.pending &= !STOPS);
-    }
-    for slot in stopped.iter() {
-        crate::task::wake_stopped_with(slot, WakeReason::Woken);
-    }
-}
-
 /// Queue `SIGCHLD` for a parent and wake it only if it asked for the signal
 /// (installed a handler). The pending bit is always recorded so the event is
 /// observable, but a default-disposition parent is not interrupted: `wait4` is
-/// notified by its own wait queue instead.
-pub fn post_sigchld(parent: usize) {
-    if parent == 0 || parent == KERNEL_TASK {
-        return;
-    }
-    let _ = send_to_slot(KERNEL_TASK, parent, SIGCHLD, SigInfo::kernel());
+/// notified by its own wait queue instead. `info` says which child, and what
+/// became of it.
+pub fn post_sigchld(parent: usize, info: SigInfo) {
+    let _ = send_to_slot(KERNEL_TASK, parent, SIGCHLD, info);
+}
+
+/// Whether the process of `parent` wants no `SIGCHLD` of a child that stops or
+/// goes on (`SA_NOCLDSTOP`).
+pub fn ignores_stops(parent: usize) -> bool {
+    matches!(action(parent, SIGCHLD),
+        Disposition::Handler { flags, .. } if flags & SA_NOCLDSTOP != 0)
 }

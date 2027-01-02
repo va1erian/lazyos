@@ -136,6 +136,34 @@ Returns `()`.
 let result = sys::process::set_scheduling(tid, scheduling);
 ```
 
+### `wait_child(pid, changes, keep, wait_ms)`
+
+`WaitChild(pid: U32, changes: Bool, keep: Bool, wait_ms: U32) -> (news: ChildNews)`
+
+What became of child `pid` of the calling program (0: any of its children).
+Without `changes` only an end counts; with it also that the child stopped
+or went on, the last of the two. Each is told once, and a child whose end
+was told is gone, its pid with it; `keep` leaves both for the next call.
+While there is nothing to tell the call waits `wait_ms` (at most 10000), then
+answers `ETIMEDOUT`; with 0 it answers `EAGAIN` at once. `ECHILD` when
+there is no such child, `EINTR` when a signal ends the wait.
+`Send` of `os.lazy.signal.v1` stops a program and lets it go on.
+
+Arguments:
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `pid` | `U32` | int |
+| `changes` | `Bool` | bool |
+| `keep` | `Bool` | bool |
+| `wait_ms` | `U32` | int |
+
+Returns `news`: `ChildNews` (map (`ChildNews`)).
+
+```rhai
+let result = sys::process::wait_child(pid, changes, keep, wait_ms);
+```
+
 ### `system()`
 
 `System() -> (info: SystemInfo)`
@@ -217,6 +245,19 @@ let value = sys::process::new_system_info();
 let value = sys::process::new_scheduling();
 ```
 
+### `ChildNews`
+
+| Name | IDL type | Script value |
+|---|---|---|
+| `pid` | `U32` | int |
+| `user` | `U32` | int |
+| `change` | `ChildChange` | string (`ChildChange` variant) |
+| `value` | `U32` | int |
+
+```rhai
+let value = sys::process::new_child_news();
+```
+
 ### `RunState`
 
 A string; the constants of this module are:
@@ -238,6 +279,17 @@ A string; the constants of this module are:
 - `SCHED_POLICY_IDLE` = `"Idle"`
 
 `SCHED_POLICY` is the array of all of them.
+
+### `ChildChange`
+
+A string; the constants of this module are:
+
+- `CHILD_CHANGE_EXITED` = `"Exited"`
+- `CHILD_CHANGE_KILLED` = `"Killed"`
+- `CHILD_CHANGE_STOPPED` = `"Stopped"`
+- `CHILD_CHANGE_CONTINUED` = `"Continued"`
+
+`CHILD_CHANGE` is the array of all of them.
 
 ## See also
 

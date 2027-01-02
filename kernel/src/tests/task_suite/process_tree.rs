@@ -119,11 +119,11 @@ pub fn pgid_sid_inherit() -> Result<(), String> {
         "moved a session leader into another group"
     );
     check!(
-        task::process::setpgid(child, root as i64, root as i64) == Err(GroupError::NotPermitted),
+        task::process::setpgid(child, root as i64, root as i64) == Err(GroupError::NoSuchProcess),
         "moved a process that is not the caller or its child"
     );
     check!(
-        task::process::setpgid(root, child as i64, 9999) == Err(GroupError::NoSuchProcess),
+        task::process::setpgid(root, child as i64, 9999) == Err(GroupError::NotPermitted),
         "joined a group that does not exist in the session"
     );
     check!(

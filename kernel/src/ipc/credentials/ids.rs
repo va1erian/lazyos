@@ -86,7 +86,7 @@ pub enum Change {
     Each(Option<u32>, Option<u32>, Option<u32>),
 }
 
-fn ids_in(cred: &Cred, held: &Held, whose: Whose) -> Ids {
+pub(super) fn ids_in(cred: &Cred, held: &Held, whose: Whose) -> Ids {
     match whose {
         Whose::User => Ids {
             real: held.real.0,

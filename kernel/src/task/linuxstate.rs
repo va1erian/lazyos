@@ -31,6 +31,9 @@ pub struct LinuxExtras {
     pub tgid: usize,
     /// The program image's path, as `execve` resolved it.
     pub exe: Option<Arc<str>>,
+    /// It runs a program of its own (`execve`) and not its parent's any more, which
+    /// then may not move it to another group.
+    pub execed: bool,
     /// `set_robust_list` head (0 = none): walked when the thread exits.
     pub robust_head: u64,
     /// `prctl(PR_SET_NAME)` name; empty means the task's own name.
@@ -60,6 +63,9 @@ pub struct LinuxExtras {
     /// parent process exits (0: none). Kept on the thread-group leader, which
     /// is the task the parent's `fork` created; a fork clears it.
     pub pdeathsig: u8,
+    /// Whether the process is stopped, and what its parent has yet to hear of it;
+    /// kept on the leader.
+    pub jobs: super::jobs::Jobs,
 }
 
 /// A thread's Linux scheduling attributes. Only the plain policies are ever
@@ -151,6 +157,7 @@ pub(super) fn for_thread(parent: &mut Task, leader: usize, share: ThreadShare) -
         term_signal: 0,
         tgid: leader,
         exe: parent.linux.exe.clone(),
+        execed: false,
         robust_head: 0,
         comm: parent.linux.comm,
         no_new_privs: parent.linux.no_new_privs,
@@ -161,6 +168,7 @@ pub(super) fn for_thread(parent: &mut Task, leader: usize, share: ThreadShare) -
         leads: false,
         gone: super::cpustat::Gone::default(),
         pdeathsig: parent.linux.pdeathsig,
+        jobs: super::jobs::Jobs::default(),
     }
 }
 
@@ -309,6 +317,7 @@ pub fn set_exe(path: &str) {
         task.linux.comm = comm_of_path(path);
         // ...and it is not the input path of the old one (`guard::mark_input`).
         task.guard.clear_input();
+        task.linux.execed = true;
         task.linux.exe.replace(new)
     });
     drop(old);

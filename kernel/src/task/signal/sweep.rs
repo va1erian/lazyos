@@ -16,7 +16,7 @@
 use super::*;
 use crate::mem::AddressSpace;
 use crate::mem::PAGE_SIZE;
-use crate::task::trace;
+use crate::task::{jobs, trace};
 
 /// One task the timer sweep ended, to be finished with its side effects after
 /// the task table lock is dropped.
@@ -161,7 +161,13 @@ pub fn deliver_on_resume(slot: usize) -> Option<SweepFinish> {
     }
     // SAFETY: `tasks` is the live table and the scheduler stores an interrupt
     // frame in every `Task::frame`.
-    unsafe { sweep_slot(&mut tasks, slot, active) }
+    let ended = unsafe { sweep_slot(&mut tasks, slot, active) };
+    drop(tasks);
+    if ended.is_none() {
+        // It may have stopped, the last of its process.
+        jobs::tell();
+    }
+    ended
 }
 
 /// Apply the next actionable signal of one runnable task with a user frame,
@@ -213,6 +219,7 @@ unsafe fn sweep_slot(
                     };
                     task.wake_reason = None;
                     crate::task::runq::sync(tasks, slot);
+                    jobs::stop(tasks, slot, sig);
                     return None;
                 }
                 DefaultAction::Term | DefaultAction::Core => {
@@ -342,9 +349,13 @@ unsafe fn enter_handler(
 
 /// End `slot` under the table lock, recording the finish for the caller.
 fn finish(tasks: &mut [Option<Task>; MAX_TASKS], slot: usize, status: u64) -> Option<SweepFinish> {
-    let aspace = tasks[slot].as_ref().map(|task| task.aspace);
-    if let Some(sig) = aspace.and_then(|aspace| term_signal_of(aspace, status)) {
+    let aspace = tasks[slot].as_ref().map(|task| task.aspace)?;
+    if let Some(sig) = term_signal_of(aspace, status) {
         crate::task::linuxstate::note_term_signal(tasks, slot, sig);
+        // The rest of the process follows in `finish_sweep`.
+        if !exec_victim(aspace, slot) {
+            jobs::killed(tasks, slot);
+        }
     }
     process::finish_locked(tasks, slot, status).map(|parent| SweepFinish {
         slot: slot as u16,
@@ -356,6 +367,8 @@ fn finish(tasks: &mut [Option<Task>; MAX_TASKS], slot: usize, status: u64) -> Op
 /// Finish a sweep's terminations: repaint, wake `wait4`, and post `SIGCHLD`.
 /// Must be called with the task table lock released.
 pub fn finish_sweep(finished: &[SweepFinish]) {
+    // Of a stop that the sweep completed, and of the ends below.
+    jobs::tell();
     if finished.is_empty() {
         return;
     }
@@ -376,7 +389,6 @@ pub fn finish_sweep(finished: &[SweepFinish]) {
         let parent = done.parent as usize;
         if parent != KERNEL_TASK && parent != 0 {
             crate::task::family::count_notification(parent);
-            post_sigchld(parent);
             crate::task::childbell::ring(parent);
         }
     }

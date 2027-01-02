@@ -31,7 +31,9 @@ syscall shim.
   re-parents children to the kernel task (`KERNEL_TASK`, pid 0), posts
   `SIGCHLD` and notifies `CHILD_EXIT`.
 - `setpgid`/`setsid`/`getpgid`/`getsid` follow Linux's permission rules
-  (same session, no moving a session leader, `EPERM` on cross-session), with
+  (same session, no moving a session leader, `EPERM` on cross-session; `ESRCH` for
+  a process that is neither the caller nor its child, `EACCES` for a child after
+  its `execve`), with
   failures mapped through `GroupError`. Group, session and controlling terminal
   are the process's: a change by any thread is written to every thread's slot,
   and a signal to a group is one signal to each process in it.
@@ -387,9 +389,11 @@ runnable by hand from BusyBox `sh` (see "Native programs from `sh`" below).
   `-pgid`; `ECHILD` when none qualifies) and report a signal death as
   `WIFSIGNALED` with the core bit (the signal is recorded with the task when
   the signal layer ends it, `LinuxExtras::term_signal`). `waitid` with `WNOWAIT`
-  reports a finished child and leaves it waitable (a thread can sleep until a
+  reports a child and leaves it waitable (a thread can sleep until a
   child ends and collect it later under a lock of its own, issue #887); a wait
-  that wakes to find its child collected by another thread is `ECHILD`.
+  that wakes to find its child collected by another thread is `ECHILD`. A child
+  that stops or goes on is reported too, to who asks
+  ([wait-signals.md](wait-signals.md)).
   `vfork` is a fork.
 - Futexes (`futex.rs`, `futex_queue.rs`): one waiter table keyed by (address
   space, address), or by the file and offset (the frame, for anonymous memory
