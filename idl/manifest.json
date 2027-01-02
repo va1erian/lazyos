@@ -2816,6 +2816,124 @@
     ]
   },
   {
+    "interface": "os.lazy.sysvipc.v1",
+    "interface_id": "0x9f37162778fcc479",
+    "methods": [
+      {
+        "name": "List",
+        "id": 220805025,
+        "oneway": false,
+        "deadline_ms": 20000,
+        "retry": "safe"
+      },
+      {
+        "name": "Describe",
+        "id": 582948360,
+        "oneway": false,
+        "deadline_ms": 20000,
+        "retry": "safe"
+      },
+      {
+        "name": "HandOver",
+        "id": 260987018,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "Remove",
+        "id": 564498461,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "OpenSegment",
+        "id": 1413511538,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "StatSegment",
+        "id": 898446408,
+        "oneway": false,
+        "deadline_ms": 20000,
+        "retry": "safe"
+      },
+      {
+        "name": "ReadSegment",
+        "id": 417376486,
+        "oneway": false,
+        "deadline_ms": 20000,
+        "retry": "safe"
+      },
+      {
+        "name": "WriteSegment",
+        "id": 1263452677,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "OpenQueue",
+        "id": 103600548,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "StatQueue",
+        "id": 570125118,
+        "oneway": false,
+        "deadline_ms": 20000,
+        "retry": "safe"
+      },
+      {
+        "name": "SetQueueCapacity",
+        "id": 1278486142,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "Send",
+        "id": 1921914063,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "Receive",
+        "id": 780284994,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "OpenSemaphores",
+        "id": 1075050302,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "ReadSemaphores",
+        "id": 1918164554,
+        "oneway": false,
+        "deadline_ms": 20000,
+        "retry": "safe"
+      },
+      {
+        "name": "SetSemaphores",
+        "id": 523048192,
+        "oneway": false,
+        "deadline_ms": 20000
+      },
+      {
+        "name": "Operate",
+        "id": 435158591,
+        "oneway": false,
+        "deadline_ms": 20000
+      }
+    ],
+    "topics": [],
+    "services": [
+      "os.lazy.sysvipc"
+    ]
+  },
+  {
     "interface": "os.lazy.timed.v1",
     "interface_id": "0xc3982ac21906d77",
     "methods": [

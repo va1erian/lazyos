@@ -8,7 +8,8 @@
 //!   `/proc/filesystems`;
 //! * `/proc/cmdline` and `/proc/sys/kernel/*`, the answers of
 //!   `os.lazy.process.v1` (`System`) one to a file, and the limits of `inotify`
-//!   in `/proc/sys/fs/inotify`. They are for reading: none of these can be set.
+//!   in `/proc/sys/fs/inotify`. They are for reading: none of these can be set;
+//! * those of System V IPC and its lists in `/proc/sysvipc` ([`super::sysv`]).
 //!
 //! Every value is real; fields the kernel does not track are reported as zero.
 
@@ -21,8 +22,13 @@ use crate::fs::watch;
 use crate::ipc::kernel_services::process::system;
 use crate::task;
 
-/// The paths this module answers.
-pub(super) const FILES: &[&str] = &[
+/// Every path this module answers.
+pub(super) fn files() -> impl Iterator<Item = &'static str> {
+    FILES.iter().chain(super::sysv::FILES).copied()
+}
+
+/// Those it answers itself.
+const FILES: &[&str] = &[
     "/proc/cpuinfo",
     "/proc/meminfo",
     "/proc/uptime",
@@ -48,6 +54,7 @@ pub(super) const DIRS: &[&str] = &[
     "/proc/sys/fs",
     "/proc/sys/fs/inotify",
     "/proc/sys/kernel",
+    "/proc/sysvipc",
 ];
 
 fn meminfo() -> String {
@@ -130,7 +137,7 @@ pub(super) fn contents(path: &str) -> Option<Vec<u8>> {
         "/proc/sys/kernel/pid_max" => line(system().pid_max),
         "/proc/sys/kernel/tainted" => line(system().tainted),
         "/proc/sys/kernel/threads-max" => line(system().threads_max),
-        _ => return None,
+        _ => super::sysv::contents(path)?,
     };
     Some(text.into_bytes())
 }

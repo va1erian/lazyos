@@ -176,6 +176,35 @@ pub fn partial_unmap_and_remap() -> Result<(), String> {
     on_both(partial_on)
 }
 
+/// A store to a mapping that was moved reaches the file, also after the one
+/// before the move was written back.
+pub fn stores_after_a_move() -> Result<(), String> {
+    on_both(stores_after_a_move_on)
+}
+
+fn stores_after_a_move_on(dir: &str) -> Result<(), String> {
+    let path = format!("{dir}/moved");
+    put(&path, &pattern(PAGE_SIZE as usize, 3))?;
+    let space = Space::new()?;
+    space.enter();
+    let fd = open_rw(&path)?;
+    let file = super::coherence::file_of(fd)?;
+    let flags = MAP_SHARED | MAP_FIXED;
+    check!(mmap(BASE, PAGE_SIZE, RW, flags, fd, 0) == BASE, "mmap");
+    space.store(BASE, b"first")?;
+    let (to, how) = (BASE + 0x20_0000, MREMAP_MAYMOVE | MREMAP_FIXED);
+    let moved = sys6(SYS_MREMAP, [BASE, PAGE_SIZE, PAGE_SIZE, how, to, 0]);
+    check!(moved == to, "mremap {moved:#x}");
+    space.store(to, b"again")?;
+    check!(file.has_dirty_pages(), "the store is not noticed");
+    check!(munmap(to, PAGE_SIZE) == 0, "munmap");
+    check!(!file.has_dirty_pages(), "not written back");
+    drop(file);
+    check!(bytes_of(&path)?[..5] == *b"again", "the store was lost");
+    close(fd);
+    Ok(())
+}
+
 fn partial_on(dir: &str) -> Result<(), String> {
     let path = format!("{dir}/partial");
     let data = pattern(6 * PAGE_SIZE as usize, 11);

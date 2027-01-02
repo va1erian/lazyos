@@ -1,0 +1,170 @@
+service "os.lazy.sysvipc" implements os.lazy.sysvipc.v1;
+
+/// System V IPC (`docs/architecture/sysv-ipc.md`): the shared memory segments,
+/// message queues and semaphore sets that `shmget`, `msgget` and `semget` of a C
+/// library find by a number. Both sides use the same objects: what is written,
+/// sent or counted here is there for a Linux program at once, and the other way
+/// round.
+///
+/// The kernel itself serves this interface
+/// (`docs/architecture/kernel-services.md`): it answers as the calling task,
+/// and a call may do exactly what the same Linux call may do from that task. The
+/// mode of an object says who may read it (read a segment, receive, look) and
+/// who may change it (write a segment, send, change a semaphore). Only its owner,
+/// its creator and root give it away or remove it. Objects live until they are
+/// removed or the system stops, and one user may have 64 of each kind.
+///
+/// Two native programs need none of this: a `Buffer` is memory for both, a
+/// channel carries messages, and neither has a number to guess.
+///
+/// Refusals are the standard error field with a Linux errno: `EINVAL` for an id
+/// without an object and for a bad size or argument, `ENOENT`, `EEXIST`,
+/// `EACCES`, `EPERM`, `ENOSPC` when the caller or the system has as many as it
+/// may, `ENOMEM`, `EAGAIN` and `ETIMEDOUT` as said below, `EIDRM` when the object
+/// was removed during the call, and `EINTR` when a signal ended a wait.
+interface os.lazy.sysvipc.v1 {
+    default deadline=20s;
+
+    enum ObjectKind { Segment, Queue, Semaphores }
+
+    /// What to do when there is no object of a key, or when there is one:
+    /// `Existing` refuses with `ENOENT` when there is none, `Create` makes one
+    /// then, and `CreateNew` refuses with `EEXIST` when there is one.
+    enum OpenMode { Existing, Create, CreateNew }
+
+    /// Which message to take, always the oldest that will do. `Exact` and
+    /// `Except` are about the type given, and `LowestUpTo` takes one of the lowest
+    /// type there is, if that is not above the one given.
+    enum Selection { Any, Exact, Except, LowestUpTo }
+
+    /// What every object has.
+    struct ObjectInfo {
+        id: I32 = 1,
+        // 0 when the object cannot be found by a key.
+        key: I32 = 2,
+        // Permission bits, `0o777` at most.
+        mode: U32 = 3,
+        uid: U32 = 4,
+        gid: U32 = 5,
+        creator_uid: U32 = 6,
+        creator_gid: U32 = 7,
+        // When it was made or changed hands, in Unix seconds.
+        changed: U64 = 8
+    }
+
+    /// A shared memory segment. The times are Unix seconds, and 0 before the
+    /// first.
+    struct SegmentInfo {
+        size: U64 = 1,
+        // How many address spaces have it mapped.
+        attached: U32 = 2,
+        creator_pid: U32 = 3,
+        // Who attached or detached it last.
+        last_pid: U32 = 4,
+        attached_at: U64 = 5,
+        detached_at: U64 = 6,
+        // It was removed, and goes with its last user.
+        removed: Bool = 7
+    }
+
+    /// A message queue, and how full it is.
+    struct QueueInfo {
+        messages: U32 = 1,
+        bytes: U32 = 2,
+        // How many bytes it holds at most.
+        capacity: U32 = 3,
+        last_sender: U32 = 4,
+        last_receiver: U32 = 5,
+        sent_at: U64 = 6,
+        received_at: U64 = 7
+    }
+
+    struct Semaphore {
+        value: U32 = 1,
+        // Who changed it last.
+        pid: U32 = 2,
+        // How many calls wait for it to rise, and to be zero.
+        waiting_rise: U32 = 3,
+        waiting_zero: U32 = 4
+    }
+
+    struct Operation {
+        index: U32 = 1,
+        // What to add: less than 0 waits until there is enough, and 0 waits until
+        // the value is zero.
+        change: I32 = 2,
+        // Take the change back when the calling process ends.
+        undo: Bool = 3
+    }
+
+    /// The objects of a kind whose place in the system's table is `from` or
+    /// later, whatever their modes say, and where to go on; `next` is 0 after the
+    /// last.
+    method List(kind: ObjectKind = 1, from: U32 = 2) -> (objects: Array<ObjectInfo> = 1, next: U32 = 2) retry=safe;
+
+    /// What the object is.
+    method Describe(kind: ObjectKind = 1, id: I32 = 2) -> (info: ObjectInfo = 1) retry=safe;
+
+    /// Give the object another owner, group and mode.
+    method HandOver(kind: ObjectKind = 1, id: I32 = 2, uid: U32 = 3, gid: U32 = 4, mode: U32 = 5) -> ();
+
+    /// Take the object away. Calls that wait for it end with `EIDRM`. A segment
+    /// that is mapped stays until nobody has it, but its key finds it no more.
+    method Remove(kind: ObjectKind = 1, id: I32 = 2) -> ();
+
+    /// The id of the segment with `key`, which must have `size` bytes at least,
+    /// or of a new one of that size, all zero. Key 0 always makes one. `mode` is
+    /// the permission bits of a new one, as they are (no umask), and of an
+    /// existing one what the caller wants to do with it.
+    method OpenSegment(key: I32 = 1, size: U64 = 2, mode: U32 = 3, how: OpenMode = 4) -> (id: I32 = 1);
+
+    /// What the segment is.
+    method StatSegment(id: I32 = 1) -> (info: SegmentInfo = 1) retry=safe;
+
+    /// Up to `length` bytes (at most 16384) from `offset`; fewer at the end.
+    method ReadSegment(id: I32 = 1, offset: U64 = 2, length: U32 = 3) -> (data: Bytes = 1) retry=safe;
+
+    /// Put `data` (at most 16384 bytes) at `offset`. It must fit.
+    method WriteSegment(id: I32 = 1, offset: U64 = 2, data: Bytes = 3) -> ();
+
+    /// The id of the message queue with `key`, or of a new one, as
+    /// `OpenSegment`.
+    method OpenQueue(key: I32 = 1, mode: U32 = 2, how: OpenMode = 3) -> (id: I32 = 1);
+
+    /// What the queue is.
+    method StatQueue(id: I32 = 1) -> (info: QueueInfo = 1) retry=safe;
+
+    /// Say how many bytes the queue holds: 16384 at most (`EPERM`
+    /// beyond), as it does when new.
+    method SetQueueCapacity(id: I32 = 1, capacity: U32 = 2) -> ();
+
+    /// Put a message of 8192 bytes at most in the queue. `message_type` is 1 or more.
+    /// While there is no room (the capacity, or 1024 messages) the call waits
+    /// `wait_ms` (at most 10000), then answers `ETIMEDOUT`; with 0 it answers
+    /// `EAGAIN` at once.
+    method Send(id: I32 = 1, message_type: U64 = 2, data: Bytes = 3, wait_ms: U32 = 4) -> ();
+
+    /// Take a message out of the queue. While there is none that will do the call
+    /// waits `wait_ms` (at most 10000), then answers `ETIMEDOUT`; with 0 it
+    /// answers `ENOMSG` at once. `message_type` says nothing with `Any`.
+    method Receive(id: I32 = 1, select: Selection = 2, message_type: U64 = 3, wait_ms: U32 = 4) -> (message_type: U64 = 1, data: Bytes = 2);
+
+    /// The id of the semaphore set with `key`, which must have `count` semaphores
+    /// at least, or of a new one of that many (1 to 250), all zero, as
+    /// `OpenSegment`.
+    method OpenSemaphores(key: I32 = 1, count: U32 = 2, mode: U32 = 3, how: OpenMode = 4) -> (id: I32 = 1);
+
+    /// The semaphores of the set, and when a call last changed or passed one, in
+    /// Unix seconds.
+    method ReadSemaphores(id: I32 = 1) -> (semaphores: Array<Semaphore> = 1, operated_at: U64 = 2) retry=safe;
+
+    /// Give the semaphores from `first` on these values, 32767 at most. What was
+    /// to be taken back of them is forgotten.
+    method SetSemaphores(id: I32 = 1, first: U32 = 2, values: Array<U32> = 3) -> ();
+
+    /// Do all the operations (1 to 100), in order, or none. While they cannot be
+    /// done the call waits `wait_ms` (at most 10000), then answers `ETIMEDOUT`;
+    /// with 0 it answers `EAGAIN` at once. `EFBIG` for a semaphore the set does
+    /// not have, and `ERANGE` when a value would leave its range.
+    method Operate(id: I32 = 1, operations: Array<Operation> = 2, wait_ms: U32 = 3) -> ();
+}

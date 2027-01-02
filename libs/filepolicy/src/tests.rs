@@ -186,6 +186,8 @@ fn the_baseline_is_fixed_and_read_only_apart_from_the_sinks() {
         "/dev/ptmx",
         "/dev/pts/0",
         "/dev/shm/x",
+        "/proc/sysvipc",
+        "/proc/sysvipc/shm",
         "/tmp",
     ] {
         assert!(!ok(&none, path, Access::Read), "{path}");

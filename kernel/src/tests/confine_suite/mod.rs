@@ -34,6 +34,7 @@ mod links;
 mod policy;
 mod procs;
 mod scheduling;
+mod sysv;
 mod tty;
 
 /// The user the harness task runs as, and who owns the "private" files.
@@ -349,6 +350,7 @@ pub(super) const CASES: &[(&str, Test)] = &[
     ("confine_vfs_service", links::vfs_service),
     ("confine_shared_memory", links::shared_memory),
     ("confine_message_queues", links::message_queues),
+    ("confine_sysv_ipc", sysv::objects),
     ("confine_file_watches", links::file_watches),
     ("confine_attributes", attributes::attributes),
     ("confine_execve_and_native_programs", entry::execve_refused),

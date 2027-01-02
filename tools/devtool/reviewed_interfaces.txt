@@ -48,6 +48,7 @@ os.lazy.shell.v1
 os.lazy.shm.v1
 os.lazy.signal.v1
 os.lazy.sysmond.v1
+os.lazy.sysvipc.v1
 os.lazy.timed.v1
 os.lazy.usb.audio.v1
 os.lazy.vfs.v1

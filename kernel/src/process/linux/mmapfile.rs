@@ -25,7 +25,8 @@
 use crate::mem::aspace;
 use crate::mem::PhysAddr;
 
-use crate::mem::vma::Kind;
+use crate::ipc::sysv::shm::Attachment;
+use crate::mem::vma::{self, Backing, Kind};
 use crate::quota::{self, Resource};
 use crate::task::{self, Fd};
 
@@ -124,23 +125,58 @@ pub(super) fn map_memfd(spec: &Mapping, fd: u64, offset: u64, shared: bool) -> u
     }
 }
 
-/// Map every page of `spec` with the frame `frame_for(page index)` supplies
-/// (one reference per page, owned by the mapping), then record the VMA. A
-/// `MAP_FIXED` request replaces what was there first. On failure every page
-/// mapped so far is unmapped again and the VMA is not recorded.
+/// `shmat`: the pages of a System V segment, in `spec` as long as it is mapped.
+pub(super) fn map_segment(spec: &Mapping, attachment: Attachment) -> Result<(), u64> {
+    if !fits_in_memory(spec.end - spec.base) {
+        return Err(err(ENOMEM));
+    }
+    let frame_for = |index: u64| {
+        let frame = attachment.memory().page_for_mapping(index);
+        frame.map_err(|_| err(ENOMEM))
+    };
+    map_pages(spec, shared_page(spec.prot), frame_for)?;
+    let backing = Backing::Segment(attachment);
+    vma::insert_backed(
+        spec.table,
+        spec.base,
+        spec.end,
+        spec.prot,
+        Kind::Shared,
+        backing,
+        0,
+    );
+    Ok(())
+}
+
+/// [`map_pages`], then record the VMA.
 fn install(
     spec: &Mapping,
     kind: Kind,
+    page: Page,
+    frame_for: impl FnMut(u64) -> Result<PhysAddr, u64>,
+) -> Result<(), u64> {
+    map_pages(spec, page, frame_for)?;
+    vma::insert(spec.table, spec.base, spec.end, spec.prot, kind);
+    Ok(())
+}
+
+/// Map every page of `spec` with the frame `frame_for(page index)` supplies
+/// (one reference per page, owned by the mapping), for the caller to record. A
+/// `MAP_FIXED` request replaces what was there first. On failure every page
+/// mapped so far is unmapped again.
+fn map_pages(
+    spec: &Mapping,
     page: Page,
     mut frame_for: impl FnMut(u64) -> Result<PhysAddr, u64>,
 ) -> Result<(), u64> {
     let table = spec.table;
     let mut replaced = 0u64;
     if spec.fixed {
-        replaced = super::mmapvfs::unmap_vmas(table, spec.base, spec.end, true).charged;
+        replaced = super::mmapvfs::make_way(table, spec.base, spec.end, true);
     }
     let mut va = spec.base;
     while va < spec.end {
+        crate::latency::window::poll_point();
         let step = frame_for((va - spec.base) / PAGE_SIZE).and_then(|frame| {
             if crate::mem::map_page_in(table, va, aspace::Leaf::new(frame, page.0, page.1)) {
                 Ok(())
@@ -158,7 +194,6 @@ fn install(
         }
         va += PAGE_SIZE;
     }
-    crate::mem::vma::insert(table, spec.base, spec.end, spec.prot, kind);
     if !spec.fixed {
         task::set_mmap_next(spec.end);
     }

@@ -350,7 +350,7 @@ pub fn system_files() -> Result<(), String> {
         names("/proc/sys/fs/inotify")?.len() == 3,
         "/proc/sys/fs/inotify"
     );
-    check!(names("/proc/sys/kernel")?.len() == 6, "/proc/sys/kernel");
+    check!(names("/proc/sys/kernel")?.len() == 13, "/proc/sys/kernel");
     check!(
         read("/proc/sys/kernel/nothing") == Err(ENOENT),
         "a missing one"

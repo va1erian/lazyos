@@ -1,4 +1,4 @@
-//! How long a send or receive waits.
+//! How long a send or receive waits; System V IPC (`ipc::sysv`) waits so too.
 
 use crate::arch::time::monotonic_ns;
 use crate::wallclock::wall_to_monotonic_ns;
@@ -20,7 +20,7 @@ pub enum Until {
 impl Until {
     /// How far to sleep now (`None`: until woken), or `None` if the time has
     /// come.
-    pub(super) fn next_step(self) -> Option<Option<u64>> {
+    pub(in crate::ipc) fn next_step(self) -> Option<Option<u64>> {
         let now = monotonic_ns();
         let (end, step) = match self {
             Until::Forever => return Some(None),

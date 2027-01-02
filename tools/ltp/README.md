@@ -30,8 +30,8 @@ other agents leave it at 1. Results: `target/ltp/report.md`, `results.tsv`,
    user LTP drops to.
 3. The `ltprun` fixture (`tools/abi/fixtures/src/ltprun.rs`) is the image's
    `abi-init`. It runs each test in an empty directory with a time limit, then
-   kills and reaps whatever the test left behind, and prints `LTP:BEGIN`,
-   `LTP:LOG` and `LTP:END` lines.
+   kills and reaps whatever the test left behind, removes its System V objects,
+   and prints `LTP:BEGIN`, `LTP:LOG` and `LTP:END` lines.
 4. `run.py` boots the image with QEMU's `-snapshot`, so every boot starts from
    the volume as built. Which tests a boot runs is one block of the image
    (`run.cfg`) that `runcfg.py` overwrites in place: no rebuild per shard, and

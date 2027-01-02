@@ -2,16 +2,17 @@
 //!
 //! The quota follows the pages: a counted mapping is charged by length, so
 //! growing charges the difference and shrinking gives it back; a reservation
-//! ([`crate::mem::vma::Vma::reserve`]) is charged by its resident pages, which
+//! ([`Vma::reserve`]) is charged by its resident pages, which
 //! move with the mapping, so only the pages a shrink drops are given back.
 
-use crate::mem::vma::Kind;
+use crate::mem::vma::{self, Kind, Vma};
+use crate::mem::AddressSpace;
 use crate::quota::{self, Resource};
 use crate::task;
 
 use super::errno::{err, EFAULT, EINVAL, ENOMEM};
 use super::mem::{align_up, first_free_range};
-use super::mmapvfs::unmap_vmas;
+use super::mmapvfs::{make_way, unmap_vmas};
 use super::overcommit::hopeless;
 use super::MMAP_LIMIT;
 use crate::mem::PAGE_SIZE;
@@ -66,7 +67,7 @@ fn remap(old_addr: u64, old_size: u64, new_size: u64, flags: u64, new_addr: u64)
         return err(EINVAL);
     };
     let table = crate::mem::active_space();
-    let Some(vma) = crate::mem::vma::find(table, old_addr) else {
+    let Some(vma) = vma::find(table, old_addr) else {
         return err(EFAULT);
     };
     // Growth the machine could never back is refused before anything moves
@@ -84,12 +85,12 @@ fn remap(old_addr: u64, old_size: u64, new_size: u64, flags: u64, new_addr: u64)
         return err(EFAULT);
     }
     if vma.start < old_addr {
-        crate::mem::vma::split(table, old_addr);
+        vma::split(table, old_addr);
     }
     if old_end < vma.end {
-        crate::mem::vma::split(table, old_end);
+        vma::split(table, old_end);
     }
-    let Some(vma) = crate::mem::vma::find(table, old_addr) else {
+    let Some(vma) = vma::find(table, old_addr) else {
         return err(EFAULT);
     };
     let old_len = old_end - old_addr;
@@ -116,7 +117,7 @@ fn remap(old_addr: u64, old_size: u64, new_size: u64, flags: u64, new_addr: u64)
             .checked_add(delta)
             .filter(|&grow_end| grow_end <= MMAP_LIMIT);
         let free_above =
-            grow_end.is_some_and(|end| crate::mem::vma::find_range(table, old_end, end).is_empty());
+            grow_end.is_some_and(|end| vma::find_range(table, old_end, end).is_empty());
         if let (Some(grow_end), true, true) = (
             grow_end,
             free_above,
@@ -128,7 +129,7 @@ fn remap(old_addr: u64, old_size: u64, new_size: u64, flags: u64, new_addr: u64)
             {
                 return err(ENOMEM);
             }
-            crate::mem::vma::insert_like(table, old_addr, grow_end, &vma);
+            vma::insert_like(table, old_addr, grow_end, &vma);
             // Keep the bump past a mapping that grew in place, so the next
             // `mmap` does not land on top of it.
             if task::mmap_next() < grow_end {
@@ -167,7 +168,14 @@ fn remap(old_addr: u64, old_size: u64, new_size: u64, flags: u64, new_addr: u64)
         return err(ENOMEM);
     }
     // Replacing a live destination range returns its charge (MAP_FIXED rules).
-    let replaced = unmap_vmas(table, dest, dest_end, false).charged;
+    let replaced = make_way(table, dest, dest_end, false);
+    // That can wait for the disk, and another thread can have put something else
+    // in the old range meanwhile.
+    if !still_there(table, &vma) {
+        give_back(extra);
+        give_back(replaced);
+        return err(EFAULT);
+    }
     // Only `min(old, new)` pages move; a shrinking move drops the old tail.
     let keep = old_len.min(new_len);
     let mut offset = 0;
@@ -196,40 +204,26 @@ fn remap(old_addr: u64, old_size: u64, new_size: u64, flags: u64, new_addr: u64)
                 let _ = crate::mem::remap_page(table, dest + back, old_addr + back);
                 back += PAGE_SIZE;
             }
-            if extra > 0 {
-                quota::release_for_slot(task::current(), Resource::UserMemory, extra);
-            }
-            if replaced > 0 {
-                quota::release_for_slot(task::current(), Resource::UserMemory, replaced);
-            }
+            give_back(extra);
+            give_back(replaced);
             return err(ENOMEM);
         }
         offset += PAGE_SIZE;
     }
-    // A file mapping keeps its file: take it out before the old range goes.
-    let file = crate::mem::vma::file_of(table, &vma);
+    // A mapping that names what it maps goes on naming it: it is at its new
+    // place before the old range goes.
+    let named = vma.file != 0;
+    if named {
+        vma::insert_moved(table, dest, dest_end, &vma);
+    }
     // What stays in the old range is what was not moved: a reservation held
     // exactly those pages (the moved ones carry their charge), a counted
     // mapping gives back the length that shrank away below.
     let dropped = unmap_vmas(table, old_addr, old_end, true);
-    match file {
-        Some(file) => {
-            crate::mem::vma::insert_file(
-                table,
-                dest,
-                dest_end,
-                vma.prot,
-                vma.kind,
-                file,
-                vma.file_off,
-            );
-            crate::mem::vma::set_keep(table, dest, dest_end, vma.keep);
-        }
-        None => crate::mem::vma::insert_like(table, dest, dest_end, &vma),
+    if !named {
+        vma::insert_like(table, dest, dest_end, &vma);
     }
-    if replaced > 0 {
-        quota::release_for_slot(task::current(), Resource::UserMemory, replaced);
-    }
+    give_back(replaced);
     if vma.reserve {
         quota::release_for_slot(task::current(), Resource::UserMemory, dropped.charged);
     } else if new_len < old_len && !matches!(vma.kind, Kind::Shared | Kind::FileImage | Kind::Stack)
@@ -240,4 +234,25 @@ fn remap(old_addr: u64, old_size: u64, new_size: u64, flags: u64, new_addr: u64)
         task::set_mmap_next(dest_end);
     }
     dest
+}
+
+/// Return `bytes` to the caller's quota, if there are any.
+fn give_back(bytes: u64) {
+    if bytes > 0 {
+        quota::release_for_slot(task::current(), Resource::UserMemory, bytes);
+    }
+}
+
+/// Whether `table` maps in the range of `vma` what it did when that was looked
+/// up. It may have become part of a larger range.
+fn still_there(table: AddressSpace, vma: &Vma) -> bool {
+    vma::find(table, vma.start).is_some_and(|now| {
+        let now_there = Vma {
+            start: vma.start,
+            end: vma.end.min(now.end),
+            file_off: now.offset_at(vma.start),
+            ..now
+        };
+        now_there == *vma
+    })
 }

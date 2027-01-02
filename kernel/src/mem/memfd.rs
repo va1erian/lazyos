@@ -77,7 +77,7 @@ pub struct Memfd {
 }
 
 /// The most pages all memfds together may hold (`limit.scratch_max`).
-fn page_budget() -> usize {
+pub fn page_budget() -> usize {
     usize::try_from(crate::limits::scratch_max() / PAGE_SIZE).unwrap_or(usize::MAX)
 }
 

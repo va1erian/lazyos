@@ -59,6 +59,7 @@ pub const SUITE: &[&[(&str, Test)]] = &[
     itimer_suite::CASES,
     cputime_suite::CASES,
     mqueue_suite::CASES,
+    sysv_suite::CASES,
     #[cfg(target_arch = "x86_64")]
     x86::fault_suite::CASES,
     fault_resident_suite::CASES,

@@ -240,6 +240,7 @@ pub(crate) mod suite;
 mod sysinfo_klog_suite;
 mod sysinfo_procmem_suite;
 mod sysinfo_suite;
+mod sysv_suite;
 mod task_suite;
 mod timed_suite;
 mod topics_gate_suite;

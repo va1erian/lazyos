@@ -195,6 +195,7 @@ pub fn reclaim_pending() {
             continue;
         };
         release_held(slot, take_robust(&mut dead));
+        crate::ipc::sysv::sem::process_gone(slot);
         let aspace = dead.aspace;
         // The table lock is released (the guard was a temporary): closing
         // the dead task's descriptors may now wake a peer safely.
@@ -444,6 +445,7 @@ fn reap_matching(wanted: impl Fn(usize, &Task) -> bool) -> Option<(usize, u64, u
     let signal = dead.as_ref().map_or(0, |task| task.linux.term_signal);
     // A child the timer's sweep ended may come here first.
     release_held(index, dead.as_mut().and_then(take_robust));
+    crate::ipc::sysv::sem::process_gone(index);
     // Dropping the dead task closes its descriptors, which may wake a peer
     // blocked on a pipe it held. Must happen with `TASKS` unlocked: pipe
     // release takes the wait-queue lock and then the task table.

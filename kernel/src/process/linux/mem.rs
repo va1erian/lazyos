@@ -12,7 +12,7 @@ use crate::quota::{self, Resource};
 use crate::task;
 
 use super::errno::{err, EINVAL, ENOMEM};
-use super::mmapvfs::unmap_vmas;
+use super::mmapvfs::{make_way, unmap_vmas};
 use super::overcommit::{hopeless, MAP_NORESERVE};
 use super::{BRK_LIMIT, MMAP_BASE, MMAP_LIMIT};
 use crate::mem::AddressSpace;
@@ -133,7 +133,7 @@ fn map(addr: u64, len: u64, prot: u64, flags: u64, fd: u64, offset: u64) -> u64 
     }
     let mut replaced = 0u64;
     if flags & MAP_FIXED != 0 {
-        replaced = unmap_vmas(table, base, end, true).charged;
+        replaced = make_way(table, base, end, true);
     }
     if reserve {
         crate::mem::vma::insert_reserve(table, base, end, prot, Kind::Anon);
