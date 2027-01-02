@@ -47,12 +47,16 @@ pub fn kernel_part() -> Result<(), String> {
     let (a, b) = (fork()?, fork()?);
     task::harness::switch_current(a);
     let user = spin(MS);
+    // The call may take longer than the spins in it: the kernel logs that it kept
+    // the interrupts off for so long, over the serial port.
+    let entered = clock_ns();
     irqoff::enter_linux(GETPID);
     let mut system = spin(2 * MS);
     let inside = of(Whose::Process(a))?;
-    irqoff::paused(|| run(b, 3 * MS));
+    let (others, _) = irqoff::paused(|| run(b, 3 * MS));
     system += spin(MS);
     irqoff::exit();
+    let most = clock_ns() - entered - others;
     let (_, after) = (spin(MS), of(Whose::Process(a))?);
     task::harness::switch_current(task::KERNEL_TASK);
     check!(
@@ -61,8 +65,8 @@ pub fn kernel_part() -> Result<(), String> {
     );
     check!(inside.system + 1_000 >= 2 * MS, "{inside:?} inside");
     check!(
-        after.system + 1_000 >= system && after.system < system + 2 * MS,
-        "{after:?}, {system} in the kernel"
+        within(after.system, (system, most)),
+        "{after:?}, {system} to {most} in the kernel"
     );
     check!(after.user + 1_000 >= user + MS, "{after:?}");
     let other = of(Whose::Process(b))?;
@@ -99,15 +103,16 @@ pub fn threads() -> Result<(), String> {
     let (a, b) = (thread_of(pid)?, thread_of(pid)?);
     let mut sum = of(Whose::Process(pid))?.total();
     let mut upper = sum;
-    for slot in [pid, a, b] {
-        let (least, most) = run(slot, 2 * MS);
-        sum += least;
-        upper += most;
+    let mut of_a = (0, 0);
+    for slot in [pid, b, a] {
+        of_a = run(slot, 2 * MS);
+        sum += of_a.0;
+        upper += of_a.1;
     }
     let whole = of(Whose::Process(pid))?;
     check!(within(whole.total(), (sum, upper)), "{whole:?} of {sum}");
     let one = of(Whose::Thread(a))?.total();
-    check!(one < whole.total() / 2, "a thread has {one} of {whole:?}");
+    check!(within(one, of_a), "a thread has {one}, not {of_a:?}");
     task::harness::finish(a, 0);
     check!(of(Whose::Process(pid))? == whole, "a thread ended");
     task::harness::simulate_tick();
